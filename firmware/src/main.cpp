@@ -1,189 +1,106 @@
-#include "Button.h"
-#include "GlobalTime.h"
-#include "ScreenManager.h"
-#include "Utils.h"
-#include "WidgetSet.h"
+#include "5zonewidget/5ZoneWidget.h"
+#include "GlobalResources.h"
+#include "MainHelper.h"
 #include "clockwidget/ClockWidget.h"
-#include "config_helper.h"
-#include "icons.h"
+#include "matrixwidget/MatrixWidget.h"
+#include "mqttwidget/MQTTWidget.h"
+#include "parqetwidget/ParqetWidget.h"
+#include "stockwidget/StockWidget.h"
 #include "weatherwidget/WeatherWidget.h"
 #include "webdatawidget/WebDataWidget.h"
 #include "wifiwidget/WifiWidget.h"
-#include <Arduino.h>
-
-#ifdef STOCK_TICKER_LIST
-    #include "stockwidget/StockWidget.h"
-#endif
-#ifdef PARQET_PORTFOLIO_ID
-    #include "parqetwidget/ParqetWidget.h"
-#endif
-#ifdef MQTT_WIDGET_HOST
-    #include "mqttwidget/MQTTWidget.h"
-#endif
+#include <ArduinoLog.h>
 
 TFT_eSPI tft = TFT_eSPI();
 
-#ifdef WIDGET_CYCLE_DELAY
-unsigned long m_widgetCycleDelay = WIDGET_CYCLE_DELAY * 1000; // Automatically cycle widgets every X seconds, set to 0 to disable
-#else
-unsigned long m_widgetCycleDelay = 0;
-#endif
-unsigned long m_widgetCycleDelayPrev = 0;
-
-Button buttonLeft(BUTTON_LEFT);
-Button buttonOK(BUTTON_OK);
-Button buttonRight(BUTTON_RIGHT);
-
-GlobalTime *globalTime; // Initialize the global time
-
-String connectingString{""};
-
+GlobalTime *globalTime{nullptr};
 WifiWidget *wifiWidget{nullptr};
+ScreenManager *sm{nullptr};
+ConfigManager *config{nullptr};
+OrbsWiFiManager *wifiManager{nullptr};
+WidgetSet *widgetSet{nullptr};
 
-int connectionTimer{0};
-const int connectionTimeout{10000};
-bool isConnected{true};
+void addWidgets() {
+    // Always add clock
+    widgetSet->add(new ClockWidget(*sm, *config));
 
-ScreenManager *sm;
-WidgetSet *widgetSet;
+#if INCLUDE_WEATHER != WIDGET_DISABLED
+    widgetSet->add(new WeatherWidget(*sm, *config));
+#endif
 
-// This function should probably be moved somewhere else
-bool tft_output(int16_t x, int16_t y, uint16_t w, uint16_t h, uint16_t *bitmap) {
-    if (y >= tft.height())
-        return 0;
-    // Dim bitmap
-    for (int i = 0; i < w * h; i++) {
-        bitmap[i] = Utils::rgb565dim(bitmap[i], sm->getBrightness(), true);
-    }
-    tft.pushImage(x, y, w, h, bitmap);
-    return 1;
-}
-
-/**
- * The ISR handlers must be static
- */
-void isrButtonChangeLeft() { buttonLeft.isrButtonChange(); }
-void isrButtonChangeMiddle() { buttonOK.isrButtonChange(); }
-void isrButtonChangeRight() { buttonRight.isrButtonChange(); }
-
-void setupButtons() {
-    buttonLeft.begin();
-    buttonOK.begin();
-    buttonRight.begin();
-
-    attachInterrupt(digitalPinToInterrupt(BUTTON_LEFT), isrButtonChangeLeft, CHANGE);
-    attachInterrupt(digitalPinToInterrupt(BUTTON_OK), isrButtonChangeMiddle, CHANGE);
-    attachInterrupt(digitalPinToInterrupt(BUTTON_RIGHT), isrButtonChangeRight, CHANGE);
+#if INCLUDE_STOCK != WIDGET_DISABLED
+    widgetSet->add(new StockWidget(*sm, *config));
+#endif
+#if INCLUDE_PARQET != WIDGET_DISABLED
+    widgetSet->add(new ParqetWidget(*sm, *config));
+#endif
+#if INCLUDE_WEBDATA != WIDGET_DISABLED
+    #ifdef WEB_DATA_WIDGET_URL
+    widgetSet->add(new WebDataWidget(*sm, *config, WEB_DATA_WIDGET_URL));
+    #endif
+    #ifdef WEB_DATA_STOCK_WIDGET_URL
+    widgetSet->add(new WebDataWidget(*sm, *config, WEB_DATA_STOCK_WIDGET_URL));
+    #endif
+#endif
+#if INCLUDE_MQTT != WIDGET_DISABLED
+    widgetSet->add(new MQTTWidget(*sm, *config));
+#endif
+#if INCLUDE_5ZONE != WIDGET_DISABLED
+    widgetSet->add(new FiveZoneWidget(*sm, *config));
+#endif
+#if INCLUDE_MATRIXSCREEN != WIDGET_DISABLED
+    widgetSet->add(new MatrixWidget(*sm, *config));
+#endif
 }
 
 void setup() {
+    // Initialize global resources
+    initializeGlobalResources();
+
+#ifdef SERIAL_INTERFACE_INIT_DELAY
+    // Add a delay to allow the serial interface to initialize
+    delay(SERIAL_INTERFACE_INIT_DELAY);
+#endif
+
     Serial.begin(115200);
-    Serial.println();
-    Serial.println("Starting up...");
 
-    TJpgDec.setSwapBytes(true); // JPEG rendering setup
-    TJpgDec.setCallback(tft_output);
-    setupButtons();
+    // Clear the serial buffer of any garbage
+    while (Serial.available() > 0) {
+        Serial.read();
+    }
 
+#ifdef LOG_TIMESTAMP
+    Log.setPrefix(MainHelper::printPrefix);
+#endif
+    Log.begin(LOG_LEVEL, &Serial);
+    Log.noticeln("🚀 Starting up...");
+    Log.noticeln("PCB Version: %s", PCB_VERSION);
+
+    wifiManager = new OrbsWiFiManager();
+    config = new ConfigManager(*wifiManager);
     sm = new ScreenManager(tft);
-    sm->fillAllScreens(TFT_BLACK);
-    sm->setFontColor(TFT_WHITE);
-
-    sm->selectScreen(0);
-    sm->drawCentreString("Welcome", ScreenCenterX, ScreenCenterY, 29);
-
-    sm->selectScreen(1);
-    sm->drawCentreString("Info Orbs", ScreenCenterX, ScreenCenterY - 50, 22);
-    sm->drawCentreString("by", ScreenCenterX, ScreenCenterY - 5, 22);
-    sm->drawCentreString("brett.tech", ScreenCenterX, ScreenCenterY + 30, 22);
-    sm->setFontColor(TFT_RED);
-    sm->drawCentreString("version: 1.1.0", ScreenCenterX, ScreenCenterY + 65, 14);
-
-    sm->selectScreen(2);
-
-    TJpgDec.setJpgScale(1);
-    TJpgDec.drawJpg(0, 0, logo_start, logo_end - logo_start);
-
     widgetSet = new WidgetSet(sm);
 
-#ifdef GC9A01_DRIVER
-    Serial.println("GC9A01 Driver");
-#endif
-#if HARDWARE == WOKWI
-    Serial.println("Wokwi Build");
-#endif
+    // Pass references to MainHelper
+    MainHelper::init(wifiManager, config, sm, widgetSet);
+    MainHelper::setupLittleFS();
+    MainHelper::setupConfig();
+    MainHelper::setupButtons();
+    MainHelper::showWelcome();
 
     pinMode(BUSY_PIN, OUTPUT);
-    Serial.println("Connecting to WiFi");
-
-    wifiWidget = new WifiWidget(*sm);
+    Log.noticeln("Connecting to WiFi");
+    wifiWidget = new WifiWidget(*sm, *config, *wifiManager);
     wifiWidget->setup();
 
     globalTime = GlobalTime::getInstance();
-
-    widgetSet->add(new ClockWidget(*sm));
-#ifdef PARQET_PORTFOLIO_ID
-    widgetSet->add(new ParqetWidget(*sm));
-#endif
-#ifdef STOCK_TICKER_LIST
-    widgetSet->add(new StockWidget(*sm));
-#endif
-    widgetSet->add(new WeatherWidget(*sm));
-#ifdef WEB_DATA_WIDGET_URL
-    widgetSet->add(new WebDataWidget(*sm, WEB_DATA_WIDGET_URL));
-#endif
-#ifdef WEB_DATA_STOCK_WIDGET_URL
-    widgetSet->add(new WebDataWidget(*sm, WEB_DATA_STOCK_WIDGET_URL));
-#endif
-#ifdef MQTT_WIDGET_HOST
-    widgetSet->add(new MQTTWidget(*sm, MQTT_WIDGET_HOST, MQTT_WIDGET_PORT));
-#endif
-
-    m_widgetCycleDelayPrev = millis();
-}
-
-void checkCycleWidgets() {
-    if (m_widgetCycleDelay > 0 && (m_widgetCycleDelayPrev == 0 || (millis() - m_widgetCycleDelayPrev) >= m_widgetCycleDelay)) {
-        widgetSet->next();
-        m_widgetCycleDelayPrev = millis();
-    }
-}
-
-void checkButtons() {
-    // Reset cycle timer whenever a button is pressed
-    if (buttonLeft.pressedShort()) {
-        // Left short press cycles widgets backward
-        Serial.println("Left button short pressed -> switch to prev Widget");
-        m_widgetCycleDelayPrev = millis();
-        widgetSet->prev();
-    } else if (buttonRight.pressedShort()) {
-        // Right short press cycles widgets forward
-        Serial.println("Right button short pressed -> switch to next Widget");
-        m_widgetCycleDelayPrev = millis();
-        widgetSet->next();
-    } else {
-        ButtonState leftState = buttonLeft.getState();
-        ButtonState middleState = buttonOK.getState();
-        ButtonState rightState = buttonRight.getState();
-
-        // Everying else that is not BTN_NOTHING will be forwarded to the current widget
-        if (leftState != BTN_NOTHING) {
-            Serial.printf("Left button pressed, state=%d\n", leftState);
-            m_widgetCycleDelayPrev = millis();
-            widgetSet->buttonPressed(BUTTON_LEFT, leftState);
-        } else if (middleState != BTN_NOTHING) {
-            Serial.printf("Middle button pressed, state=%d\n", middleState);
-            m_widgetCycleDelayPrev = millis();
-            widgetSet->buttonPressed(BUTTON_OK, middleState);
-        } else if (rightState != BTN_NOTHING) {
-            Serial.printf("Right button pressed, state=%d\n", rightState);
-            m_widgetCycleDelayPrev = millis();
-            widgetSet->buttonPressed(BUTTON_RIGHT, rightState);
-        }
-    }
+    addWidgets();
+    config->setupWebPortal();
+    MainHelper::resetCycleTimer();
 }
 
 void loop() {
+    MainHelper::watchdogReset();
     if (wifiWidget->isConnected() == false) {
         wifiWidget->update();
         wifiWidget->draw();
@@ -192,15 +109,23 @@ void loop() {
     } else {
         if (!widgetSet->initialUpdateDone()) {
             widgetSet->initializeAllWidgetsData();
+            MainHelper::setupWebPortalEndpoints();
         }
         globalTime->updateTime();
 
-        checkButtons();
+        MainHelper::checkButtons();
 
         widgetSet->updateCurrent();
-        widgetSet->updateBrightnessByTime(globalTime->getHour24());
+        MainHelper::updateBrightnessByTime(globalTime->getHour24());
         widgetSet->drawCurrent();
 
-        checkCycleWidgets();
+        MainHelper::checkCycleWidgets();
+        wifiManager->process();
+        TaskManager::getInstance()->processAwaitingTasks();
+        TaskManager::getInstance()->processTaskResponses();
     }
+#ifdef MEMORY_DEBUG_INTERVAL
+    ShowMemoryUsage::printSerial();
+#endif
+    MainHelper::restartIfNecessary();
 }

@@ -1,6 +1,6 @@
-#ifdef MQTT_WIDGET_HOST
-
-    #include "MQTTWidget.h"
+#include "MQTTWidget.h"
+#include "MQTTTranslations.h"
+#include <ArduinoLog.h>
 
 // Initialize the static instance pointer
 MQTTWidget *MQTTWidget::instance = nullptr;
@@ -13,11 +13,38 @@ void MQTTWidget::staticCallback(char *topic, byte *payload, unsigned int length)
 }
 
 // Constructor
-MQTTWidget::MQTTWidget(ScreenManager &manager, const String &host, uint16_t port)
-    : Widget(manager), mqttHost(host), mqttPort(port), mqttClient(wifiClient) {
+MQTTWidget::MQTTWidget(ScreenManager &manager, ConfigManager &config)
+    : Widget(manager, config),
+      m_drawTimer(addDrawRefreshFrequency(MQTT_DRAW_DELAY)),
+      m_updateTimer(addUpdateRefreshFrequency(MQTT_UPDATE_DELAY)),
+      mqttClient(wifiClient) {
 
     // Assign the current instance to the static pointer
     instance = this;
+
+// Set defaults from config.h
+#ifdef MQTT_WIDGET_HOST
+    mqttHost = MQTT_WIDGET_HOST;
+#endif
+#ifdef MQTT_WIDGET_PORT
+    mqttPort = MQTT_WIDGET_PORT;
+#endif
+#ifdef MQTT_SETUP_TOPIC
+    mqttSetupTopic = MQTT_SETUP_TOPIC;
+#endif
+#ifdef MQTT_WIDGET_USER
+    mqttUser = MQTT_WIDGET_USER;
+#endif
+#ifdef MQTT_WIDGET_PASS
+    mqttPass = MQTT_WIDGET_PASS;
+#endif
+    m_enabled = (INCLUDE_MQTT == WIDGET_ON);
+    m_config.addConfigBool("MqttWidget", "mqttEnabled", &m_enabled, t_enableWidget);
+    m_config.addConfigString("MqttWidget", "mqttHost", &mqttHost, 30, t_mqttHost, true);
+    m_config.addConfigInt("MqttWidget", "mqttPort", &mqttPort, t_mqttPort, true);
+    m_config.addConfigString("MqttWidget", "mqttSetupTopic", &mqttSetupTopic, 100, t_mqttSetupTopic, true);
+    m_config.addConfigString("MqttWidget", "mqttUser", &mqttUser, 20, t_mqttUser, true);
+    m_config.addConfigString("MqttWidget", "mqttPass", &mqttPass, 50, t_mqttPass, true);
 
     // Set MQTT broker server and port
     mqttClient.setServer(mqttHost.c_str(), mqttPort);
@@ -85,7 +112,7 @@ uint16_t MQTTWidget::getColorFromString(const String &colorStr) {
 
 // Setup method
 void MQTTWidget::setup() {
-    //    Serial.println("Inside setup method");
+    //    Log.traceln("Inside setup method");
     /*
         // Initialize MQTT connection
         reconnect();
@@ -93,7 +120,7 @@ void MQTTWidget::setup() {
         // Subscribe to the setup topic
         if (mqttClient.connected()) {
             mqttClient.subscribe(MQTT_SETUP_TOPIC);
-            Serial.println("Subscribed to setup topic1: " + String(MQTT_SETUP_TOPIC));
+            Log.traceln("Subscribed to setup topic1: %s", MQTT_SETUP_TOPIC.c_str());
         }
         // Additional setup (e.g., initializing display elements) can be added here
     */
@@ -101,7 +128,7 @@ void MQTTWidget::setup() {
 
 // Update method
 void MQTTWidget::update(bool force) {
-    //    Serial.println("Inside update method - " + String(mqttClient.connected()));
+    //    Log.traceln("Inside update method - %s" + mqttClient.connected().c_str());
 
     if (!mqttClient.connected()) {
         reconnect();
@@ -135,12 +162,9 @@ void MQTTWidget::callback(char *topic, byte *payload, unsigned int length) {
     }
 
     String receivedTopic = String(topic);
-    Serial.print("Message arrived [");
-    Serial.print(receivedTopic);
-    Serial.print("]: ");
-    Serial.println(message);
+    Log.traceln("Message arrived [%s]: %s", receivedTopic.c_str(), message.c_str());
 
-    if (receivedTopic.equals(MQTT_SETUP_TOPIC)) {
+    if (receivedTopic.equals(mqttSetupTopic.c_str())) {
         handleSetupMessage(message);
     } else {
         // Handle data messages for orbs
@@ -161,8 +185,7 @@ void MQTTWidget::callback(char *topic, byte *payload, unsigned int length) {
                     JsonDocument dataDoc;
                     DeserializationError dataError = deserializeJson(dataDoc, message);
                     if (dataError) {
-                        Serial.print("Failed to parse data JSON: ");
-                        Serial.println(dataError.c_str());
+                        Log.errorln("Failed to parse data JSON: %s", dataError.c_str());
                         return;
                     }
 
@@ -185,7 +208,7 @@ void MQTTWidget::callback(char *topic, byte *payload, unsigned int length) {
                             if (fieldValue.is<JsonArray>()) {
                                 fieldValue = fieldValue[index]; // Access the array element by index
                             } else {
-                                Serial.println("Error: Expected an array for " + String(token));
+                                Log.errorln("Error: Expected an array for %s", token);
                                 return;
                             }
                         } else {
@@ -215,47 +238,46 @@ void MQTTWidget::callback(char *topic, byte *payload, unsigned int length) {
 
                             // Update the display only if the value has actually changed
                             it->second = extractedValue;
-                            Serial.println("Parsed " + orb->jsonField + ": " + extractedValue);
+                            Log.traceln("Parsed %s : %s", orb->jsonField.c_str(), extractedValue.c_str());
 
                             // Redraw the orb with updated data
                             drawOrb(orb->orbid);
                         } else {
-                            Serial.println("No change detected for field: " + orb->jsonField);
+                            Log.traceln("No change detected for field: %s", orb->jsonField.c_str());
                         }
                     } else {
-                        Serial.println("JSON field '" + orb->jsonField + "' not found in payload.");
+                        Log.warningln("JSON field '%s' not found in payload.", orb->jsonField.c_str());
                         return;
                     }
                 } else {
                     // The orb does not expect a JSON field; use the entire payload
                     if (it->second != message) {
                         it->second = message;
-                        Serial.println("Updated data for " + receivedTopic + ": " + message);
+                        Log.traceln("Updated data for %s : %s", receivedTopic.c_str(), message.c_str());
                         drawOrb(orb->orbid);
                     } else {
-                        Serial.println("No change detected for topic: " + receivedTopic);
+                        Log.traceln("No change detected for topic: %s", receivedTopic.c_str());
                     }
                 }
             } else {
-                Serial.println("No orb configuration found for topic: " + receivedTopic);
+                Log.warningln("No orb configuration found for topic: %s", receivedTopic.c_str());
             }
         } else {
-            Serial.println("Received message for unknown topic: " + receivedTopic);
+            Log.traceln("Received message for unknown topic: %s", receivedTopic.c_str());
         }
     }
 }
 
 // Handle setup message to configure orbs
 void MQTTWidget::handleSetupMessage(const String &message) {
-    //    Serial.println("Handling setup message...");
+    //    Log.traceln("Handling setup message...");
 
     // Parse JSON configuration
     JsonDocument doc;
     DeserializationError error = deserializeJson(doc, message);
 
     if (error) {
-        Serial.print("Failed to parse setup JSON: ");
-        Serial.println(error.c_str());
+        Log.errorln("Failed to parse setup JSON: %s", error.c_str());
         return;
     }
 
@@ -291,11 +313,13 @@ void MQTTWidget::handleSetupMessage(const String &message) {
         config.orbTextColor = getColorFromString(textColorStr);
 
         orbConfigs.push_back(config);
-        Serial.println("Configured Orb: " + String(config.orbid) + " -> " + config.orbdesc);
+        Log.infoln("Configured Orb: %d -> %s", config.orbid, config.orbdesc.c_str());
 
         // Initialize data map with empty strings
         orbDataMap[config.topicSrc] = "";
     }
+
+    buttonTopic = doc["buttontopic"].as<String>();
 
     // Subscribe to all configured topics
     subscribeToOrbs();
@@ -306,25 +330,33 @@ void MQTTWidget::handleSetupMessage(const String &message) {
 
 // Subscribe to all orb topics
 void MQTTWidget::subscribeToOrbs() {
-    //    Serial.println("Inside subscribeToOrbs method");
+    //    Log.traceln("Inside subscribeToOrbs method");
 
     for (const auto &orb : orbConfigs) {
         bool success = mqttClient.subscribe(orb.topicSrc.c_str());
         if (success) {
-            Serial.println("Subscribed to topic: " + orb.topicSrc);
+            Log.traceln("Subscribed to topic: %s", orb.topicSrc.c_str());
         } else {
-            Serial.println("Failed to subscribe to topic: " + orb.topicSrc);
+            Log.warningln("Failed to subscribe to topic: %s", orb.topicSrc.c_str());
         }
     }
 }
 
+#define RECONNECT_INTERVAL 5000
 // Handle MQTT reconnection
 void MQTTWidget::reconnect() {
-    //    Serial.println("Inside reconnect method");
+    //    Log.traceln("Inside reconnect method");
 
     // Loop until reconnected
-    while (!mqttClient.connected()) {
-        Serial.println("Attempting MQTT connection...");
+    if (!mqttClient.connected()) {
+        // Check if it's time to attempt a reconnection
+        unsigned long now = millis();
+        if (now - lastReconnectAttempt < RECONNECT_INTERVAL) {
+            return;
+        }
+
+        Log.traceln("Attempting MQTT connection...");
+        lastReconnectAttempt = now;
 
         // Generate a random client ID
         String clientId = "MQTTWidgetClient-";
@@ -333,38 +365,35 @@ void MQTTWidget::reconnect() {
         bool connected;
 
         // Check if username and password are provided
-        if (strlen(MQTT_WIDGET_USER) > 0 && strlen(MQTT_WIDGET_PASS) > 0) {
+        if (!mqttUser.empty() && !mqttPass.empty()) {
             // Attempt to connect with username and password
-            connected = mqttClient.connect(clientId.c_str(), MQTT_WIDGET_USER, MQTT_WIDGET_PASS);
-            Serial.println("Attempting MQTT connection with authentication...");
+            connected = mqttClient.connect(clientId.c_str(), mqttUser.c_str(), mqttPass.c_str());
+            Log.traceln("Attempting MQTT connection with authentication...");
         } else {
             // Attempt to connect without authentication
             connected = mqttClient.connect(clientId.c_str());
-            Serial.println("Attempting MQTT connection without authentication...");
+            Log.traceln("Attempting MQTT connection without authentication...");
         }
 
         // Check the result of the connection attempt
         if (connected) {
-            Serial.println("MQTT connected");
+            Log.traceln("MQTT connected");
             // Once connected, subscribe to the setup topic
-            if (mqttClient.subscribe(MQTT_SETUP_TOPIC)) {
-                Serial.println("Subscribed to setup topic2: " + String(MQTT_SETUP_TOPIC));
+            if (mqttClient.subscribe(mqttSetupTopic.c_str())) {
+                Log.traceln("Subscribed to setup topic2: %s", mqttSetupTopic.c_str());
             } else {
-                Serial.println("Failed to subscribe to setup topic: " + String(MQTT_SETUP_TOPIC));
+                Log.warningln("Failed to subscribe to setup topic: %s", mqttSetupTopic.c_str());
             }
         } else {
-            Serial.print("failed, rc=");
-            Serial.print(mqttClient.state());
-            Serial.println(" try again in 5 seconds");
-            // Wait 5 seconds before retrying again
-            delay(5000);
+            Log.warningln("failed, rc=%d", mqttClient.state());
+            Log.warningln("try again in 5 seconds");
         }
     }
 }
 
 // New method to draw a single orb based on orbid
 void MQTTWidget::drawOrb(int orbid) {
-    //    Serial.println("Inside drawOrb method");
+    //    Log.traceln("Inside drawOrb method");
 
     // Select the screen corresponding to the orbid
     m_manager.selectScreen(orbid);
@@ -379,7 +408,7 @@ void MQTTWidget::drawOrb(int orbid) {
     }
 
     if (orb == nullptr) {
-        Serial.println("Orb not found for orbid: " + String(orbid));
+        Log.warningln("Orb not found for orbid: %d", orbid);
         return;
     }
 
@@ -416,9 +445,24 @@ String MQTTWidget::getName() {
     return "MQTTWidget";
 }
 
-void MQTTWidget::buttonPressed(uint8_t buttonId, ButtonState state) {
-    if (buttonId == BUTTON_OK && state == BTN_SHORT)
-        changeMode();
-}
+const char *const buttonNames[] = {"invalid", "left", "middle", "right"};
+#define NAME_SIZE ((sizeof(buttonNames) / sizeof(buttonNames[0])) - 1)
+const char *const buttonStates[] = {"nothing", "short", "medium", "long"};
+#define STATE_SIZE ((sizeof(buttonStates) / sizeof(buttonStates[0])) - 1)
 
-#endif
+void MQTTWidget::buttonPressed(uint8_t buttonId, ButtonState state) {
+    if (!buttonTopic.isEmpty()) {
+        // generate a json dictionary to publish to the button topic
+        JsonDocument doc;
+        doc["button"] = buttonNames[buttonId > NAME_SIZE ? 0 : buttonId];
+        doc["state"] = buttonStates[state > STATE_SIZE ? 0 : state];
+        // Serialize the JSON document to a string
+        char buffer[256];
+        size_t n = serializeJson(doc, buffer);
+        // Publish the serialized JSON string
+        mqttClient.publish(buttonTopic.c_str(), buffer, false);
+    } else {
+        if (buttonId == BUTTON_OK && state == BTN_SHORT)
+            changeMode();
+    }
+}

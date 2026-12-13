@@ -1,6 +1,11 @@
 #include "ScreenManager.h"
+#include "ConfigManager.h"
 #include "Utils.h"
 #include <Arduino.h>
+#include <ArduinoLog.h>
+#include <LittleFS.h>
+
+ScreenManager *ScreenManager::instance = nullptr;
 
 ScreenManager::ScreenManager(TFT_eSPI &tft) : m_tft(tft) {
 
@@ -10,29 +15,37 @@ ScreenManager::ScreenManager(TFT_eSPI &tft) : m_tft(tft) {
     }
 
     m_tft.init();
-    m_tft.setRotation(INVERTED_ORBS ? 2 : 0);
+    m_tft.setRotation(ConfigManager::getInstance()->getConfigInt("orbRotation", ORB_ROTATION));
     m_tft.fillScreen(TFT_WHITE);
     m_tft.setTextDatum(MC_DATUM);
     reset();
 
+    // Init TJpg_Decode
+    TJpgDec.setSwapBytes(true); // JPEG rendering setup
+    TJpgDec.setJpgScale(1);
+    TJpgDec.setCallback(tftOutput);
+
     // I'm not sure which cache size is actually good.
-    // Needs testing.
-    m_render.setCacheSize(128, 128, 8192);
+    // It's a tradeoff between memory consumption and render speed.
+    // Needs more testing to find the sweet spot.
+    m_render.setCacheSize(8, 8, 4096);
     setFont(DEFAULT_FONT);
     m_render.setDrawer(m_tft);
 
-    Serial.println("ScreenManager initialized");
-    Serial.println("TFT_MOSI:" + String(TFT_MOSI));
-    Serial.println("TFT_MISO:" + String(TFT_MISO));
-    Serial.println("TFT_SCLK:" + String(TFT_SCLK));
-    Serial.println("TFT_CS:" + String(TFT_CS));
-    Serial.println("TFT_DC:" + String(TFT_DC));
-    Serial.println("TFT_RST:" + String(TFT_RST));
-    Serial.println("SCREEN_1_CS:" + String(SCREEN_1_CS));
-    Serial.println("SCREEN_2_CS:" + String(SCREEN_2_CS));
-    Serial.println("SCREEN_3_CS:" + String(SCREEN_3_CS));
-    Serial.println("SCREEN_4_CS:" + String(SCREEN_4_CS));
-    Serial.println("SCREEN_5_CS:" + String(SCREEN_5_CS));
+    Log.noticeln("ScreenManager initialized");
+    Log.noticeln("TFT_MOSI: %s", String(TFT_MOSI));
+    Log.noticeln("TFT_MISO: %s", String(TFT_MISO));
+    Log.noticeln("TFT_SCLK: %s", String(TFT_SCLK));
+    Log.noticeln("TFT_CS: %s", String(TFT_CS));
+    Log.noticeln("TFT_DC: %s", String(TFT_DC));
+    Log.noticeln("TFT_RST: %s", String(TFT_RST));
+    Log.noticeln("SCREEN_1_CS: %s", String(SCREEN_1_CS));
+    Log.noticeln("SCREEN_2_CS: %s", String(SCREEN_2_CS));
+    Log.noticeln("SCREEN_3_CS: %s", String(SCREEN_3_CS));
+    Log.noticeln("SCREEN_4_CS: %s", String(SCREEN_4_CS));
+    Log.noticeln("SCREEN_5_CS: %s", String(SCREEN_5_CS));
+
+    instance = this;
 }
 
 void ScreenManager::setFont(TTF_Font font) {
@@ -69,7 +82,7 @@ void ScreenManager::setFont(TTF_Font font) {
     if (error == 0) {
         m_curFont = font;
     } else {
-        Serial.printf("Unable to load TTF font %d\n", font);
+        Log.errorln("Unable to load TTF font %d", font);
     }
 }
 
@@ -84,7 +97,9 @@ OpenFontRender &ScreenManager::getRender() {
 // Selects a single screen
 void ScreenManager::selectScreen(int screen) {
     for (int i = 0; i < NUM_SCREENS; i++) {
-        int currentDisplay = INVERTED_ORBS ? NUM_SCREENS - i - 1 : i;
+        int orbRotation = ConfigManager::getInstance()->getConfigInt("orbRotation", ORB_ROTATION);
+        bool rotateDisplays = orbRotation == 1 || orbRotation == 2;
+        int currentDisplay = rotateDisplays ? NUM_SCREENS - i - 1 : i;
         digitalWrite(m_screen_cs[currentDisplay], i == screen ? LOW : HIGH);
     }
 }
@@ -117,7 +132,7 @@ void ScreenManager::fillScreen(uint32_t color) {
 
 bool ScreenManager::setBrightness(uint8_t brightness) {
     if (m_brightness != brightness) {
-        Serial.printf("Brightness set to %d\n", brightness);
+        Log.noticeln("Brightness set to %d", brightness);
         m_brightness = brightness;
         return true;
     } else {
@@ -168,7 +183,7 @@ void ScreenManager::reset() {
 
 unsigned int ScreenManager::calculateFitFontSize(uint32_t limit_width, uint32_t limit_height, Layout layout, const String &text) {
     unsigned int calcFontSize = m_render.calculateFitFontSize(limit_width, limit_height, layout, text.c_str());
-    // Serial.printf("calcFitFontSize: t=%s, w=%d, h=%d -> fs=%d\n", str, limit_width, limit_height, calcFontSize);
+    // Log.traceln("calcFitFontSize: t=%s, w=%d, h=%d -> fs=%d", str, limit_width, limit_height, calcFontSize);
     return calcFontSize;
 }
 
@@ -303,4 +318,86 @@ void ScreenManager::drawLegacyString(const String &string, int32_t x, int32_t y,
 
 int16_t ScreenManager::drawLegacyChar(uint16_t uniCode, int32_t x, int32_t y, uint8_t font) {
     return m_tft.drawChar(uniCode, x, y, font);
+}
+
+int16_t ScreenManager::width() {
+    return m_tft.width();
+}
+
+int16_t ScreenManager::height() {
+    return m_tft.height();
+}
+
+void ScreenManager::setTextColor(uint16_t c) {
+    m_tft.setTextColor(c);
+}
+void ScreenManager::setTextColor(uint16_t c, uint16_t b) {
+    m_tft.setTextColor(c, b);
+}
+void ScreenManager::setTextColor(uint16_t c, uint16_t b, bool bgfill) {
+    m_tft.setTextColor(c, b, bgfill);
+}
+
+uint16_t ScreenManager::color565(uint8_t r, uint8_t g, uint8_t b) {
+    return m_tft.color565(r, g, b);
+}
+
+void ScreenManager::setCursor(int16_t x, int16_t y) {
+    m_tft.setCursor(x, y);
+}
+
+void ScreenManager::setTextSize(uint8_t s) {
+    m_tft.setTextSize(s);
+}
+
+void ScreenManager::print(String s) {
+    m_tft.print(s);
+}
+void ScreenManager::print(char c) {
+    m_tft.print(c);
+}
+
+// Static function to be used in TJpgDec callback
+bool ScreenManager::tftOutput(int16_t x, int16_t y, uint16_t w, uint16_t h, uint16_t *bitmap) {
+    if (instance == nullptr) {
+        Log.warningln("TFT_Output not possible, ScreenManager instance not initialized");
+        return false;
+    }
+    uint8_t brightness = instance->getBrightness();
+    uint32_t imageColor = instance->m_imageColor;
+    TFT_eSPI &tft = instance->getDisplay();
+    if (y >= tft.height() || x >= tft.width())
+        return 0;
+    if (imageColor != 0) {
+        // We have an image color set, let's use it
+        Utils::colorizeImageData(bitmap, w * h, imageColor, 1.25, true);
+    }
+    if (brightness != 255) {
+        // Dim bitmap
+        Utils::rgb565dimBitmap(bitmap, w * h, brightness, true);
+    }
+    tft.pushImage(x, y, w, h, bitmap);
+    return true;
+}
+
+JRESULT ScreenManager::drawJpg(int32_t x, int32_t y, const uint8_t jpeg_data[], uint32_t data_size, uint8_t scale, uint32_t imageColor) {
+    // Set scale
+    TJpgDec.setJpgScale(scale);
+    // Set image color
+    m_imageColor = imageColor;
+    JRESULT result = TJpgDec.drawJpg(x, y, jpeg_data, data_size);
+    // Reset image color
+    m_imageColor = 0;
+    return result;
+}
+
+JRESULT ScreenManager::drawFsJpg(int32_t x, int32_t y, const char *filename, uint8_t scale, uint32_t imageColor) {
+    // Set scale
+    TJpgDec.setJpgScale(scale);
+    // Set image color
+    m_imageColor = imageColor;
+    JRESULT result = TJpgDec.drawFsJpg(x, y, filename, LittleFS);
+    // Reset image color
+    m_imageColor = 0;
+    return result;
 }

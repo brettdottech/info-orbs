@@ -32,10 +32,8 @@ public:
      * @brief Constructor for MQTTWidget.
      *
      * @param manager Reference to the ScreenManager.
-     * @param host MQTT broker host address.
-     * @param port MQTT broker port number.
      */
-    MQTTWidget(ScreenManager &manager, const String &host, uint16_t port);
+    MQTTWidget(ScreenManager &manager, ConfigManager &config);
 
     /**
      * @brief Initializes the MQTT connection and subscribes to the setup topic.
@@ -66,16 +64,23 @@ public:
 
 private:
     // MQTT-related members
-    String mqttHost; // MQTT broker host
-    uint16_t mqttPort; // MQTT broker port
+    std::string mqttHost{""}; // MQTT broker host
+    int mqttPort{1883}; // MQTT broker port
+    unsigned long lastReconnectAttempt{0}; // Last reconnection attempt time
     WiFiClient wifiClient; // Wi-Fi client for MQTT
     PubSubClient mqttClient; // MQTT client
+    std::string mqttSetupTopic{""}; // MQTT setup topic
+    std::string mqttUser{""}; // MQTT user (empty if authentication is not required)
+    std::string mqttPass{""}; // MQTT pass (empty if authentication is not required)
 
     // Configuration from setup topic
     std::vector<OrbConfig> orbConfigs; // Vector of orb configurations
 
     // Data storage: maps topicSrc to latest message
     std::map<String, String> orbDataMap;
+
+    // Topic for button press
+    String buttonTopic;
 
     // Static callback proxy
     static void staticCallback(char *topic, byte *payload, unsigned int length);
@@ -90,6 +95,17 @@ private:
     void subscribeToOrbs(); // Subscribe to all configured orb topics
     uint16_t getColorFromString(const String &colorStr); // Convert color string to uint16_t
     void drawOrb(int orbid); // Draw a single orb based on orbid
+
+    WidgetTimer &m_drawTimer;
+    WidgetTimer &m_updateTimer;
+
+#ifndef MQTT_UPDATE_DELAY
+    #define MQTT_UPDATE_DELAY TimeFrequency::OneHundredMilliseconds
+#endif
+
+#ifndef MQTT_DRAW_DELAY
+    #define MQTT_DRAW_DELAY TimeFrequency::TenSeconds
+#endif
 };
 
 #endif // MQTT_WIDGET_H

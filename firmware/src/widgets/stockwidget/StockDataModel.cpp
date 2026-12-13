@@ -6,6 +6,7 @@ StockDataModel::StockDataModel() {
 }
 
 StockDataModel &StockDataModel::setCurrencySymbol(String currencySymbol) {
+    currencySymbol.toUpperCase();
     if (currencySymbol == "EUR") {
         m_currencySymbol = m_currencySymbolEUR;
     } else if (currencySymbol == "GBP") {
@@ -27,6 +28,7 @@ String StockDataModel::getCurrencySymbol() {
 StockDataModel &StockDataModel::setSymbol(String symbol) {
     if (m_symbol != symbol) {
         m_symbol = String(symbol);
+        m_status = STOCK_UNINITIALIZED;
         // This is not a regular data field so do not mark changed when set
     }
     return *this;
@@ -136,5 +138,15 @@ bool StockDataModel::isChanged() {
 }
 StockDataModel &StockDataModel::setChangedStatus(bool changed) {
     m_changed = changed;
+    return *this;
+}
+
+Status StockDataModel::getStatus() {
+    return m_status;
+}
+
+StockDataModel &StockDataModel::setStatus(Status status) {
+    m_status = status;
+    m_changed = true;
     return *this;
 }
