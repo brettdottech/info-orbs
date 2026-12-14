@@ -31,7 +31,7 @@ When using the `ArduinoLog` library, the logging methods correspond to different
 
    - Informational messages, warnings, and errors.
    - Corresponds to `Log.info()` and `Log.notice()`.
-   - Recommend to use `Log.ino()` as `Log.notice()` only kept for backward compatability
+   - Recommend to use `Log.info()` as `Log.notice()` is only kept for backward compatibility.
    - Example: `Log.info("This is an info message");`
 
 6. **`LOG_LEVEL_TRACE`**:
@@ -47,7 +47,7 @@ When using the `ArduinoLog` library, the logging methods correspond to different
 
 ## Setting the Log Level
 
-You can set the log level globally in your `config.h` file. For example:
+You can set the default log level in `config.h` (or change it live at runtime from the WebPortal **Logs** page at `/logs`):
 
 ```cpp
 #define LOG_LEVEL LOG_LEVEL_TRACE
@@ -68,19 +68,19 @@ Log.infoln("This is an info message.");
 Log.warningln("Warning: Device is overheating!");
 Log.errorln("Error: Sensor not found.");
 Log.fatalln("Fatal: System crash imminent!");
-Log.infoln("Sensor value: " + String(sensorValue));
 
 Log.infoln("Count: %d", count);
-Log.infoln("Status: %s, Value: %d", status.c_str(), value);
-Log.warningln("Temperature: %.2f°C", temperature);
+Log.infoln("Status: %s, Value: %u", status.c_str(), static_cast<unsigned int>(value));
+Log.warningln("Temperature: %F°C", temperature);
 Log.errorln("Error %d: %s", errorCode, errorMessage.c_str());
 Log.traceln("Loop iteration: %d", loopCount);
 
-Log.infonln("Device: " + String(deviceName) + ", ID: %d", deviceId);
-Log.warninln("Battery level: %d%%, Status: %s", batteryLevel, status.c_str());
+Log.infoln("Device: %s, ID: %d", deviceName.c_str(), deviceId);
+Log.warningln("Battery level: %d%%, Status: %s", batteryLevel, status.c_str());
 ```
 
-Do NOT use Arduino Strings directly for %s, but use .c_str(), like in Serial.printf()
+- Do **NOT** pass Arduino `String` objects directly to `%s` — always call `.c_str()`.
+- Avoid `%lu` (ArduinoLog does not parse the `lu` length modifier and prints a trailing literal `u`); use `%u` with `unsigned int` or `%l` with `long` instead.
 
 ## General Guidance
 

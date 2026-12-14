@@ -73,7 +73,7 @@ While built on Arduino, the codebase for this project has been built using the [
 Once you have platform.io installed and configured in VSC, open the `info-orbs.code-workspace` to being the setup process.
 
 **Project Configuration**
-Before compiling/flashing, you'll need to navigate into `firmware` >>`config` directory and make a copy of the file `config.h.template` in the same folder and rename that copy to `config.h` **THIS STEP IS CRITICAL AND YOUR CODE WILL NOT COMPILE IF YOU DONT COPY THIS FILE AND CHANGE THE NAME**
+`firmware/config/config.h` is **optional** (the project compiles out of the box using defaults from `firmware/config/config.system.h`, and most settings can be configured at runtime in the WebPortal). If you want to customize compile-time defaults, copy `firmware/config/config.h.template` to `firmware/config/config.h` and edit your overrides.
 
 Lastly, open up the `config.h` file you just copied/renamed and adjust the parameters in this file to configure the orbs to your personal needs. You can find more details about each configuration option below.
 
@@ -130,15 +130,16 @@ Once you're done this, you can flash the firmware to your orbs by holding the "b
    //#define CLOCK_FONT DSEG7              // Define clock font (defaults to   DSEG7,    you can also try DSEG14 or FINAL_FRONTIER)
    ```
 
-2. **Weather** (Enabled By Default) - This will show the weather as defined by your weather location. Short pressing the middle button will toggle between the forecast displaying high/low temps, you can also adjust things like your unit preference and whether you want the "theme" to be dark or light (check out both, they're quite different)
+2. **Weather** (Enabled By Default) - Shows current conditions and a 3-day forecast (VisualCrossing, OpenWeatherMap, or Tempest — selectable in Setup via `WEATHER_FEED`). Orb 4 displays combined High/Low temperatures by default; short pressing the middle button cycles through **Temps → 3-Day Precipitation → 3-Day Wind**, and you can choose metric/imperial units and dark/light themes.
 
    ```c
-   #define WEATHER_LOCATION "Victoria, BC" // City/state for the weather, look it    up on https://www.visualcrossing.com/weather-data
-   #define WEATHER_SCREEN_MODE Dark        // Can be either Light or Dark
-   #define WEATHER_UNITS_METRIC            // Comment this line out (or delete it)    if you want imperial units for the weather
+   #define WEATHER_FEED WEATHER_FEED_VISUALCROSSING
+   #define WEATHER_VISUALCROSSING_LOCATION "Victoria, BC" // City/state for the weather, look it up on https://www.visualcrossing.com/weather-data
+   #define WEATHER_SCREEN_MODE Dark                       // Can be either Light or Dark
+   #define WEATHER_UNITS_METRIC                           // Comment this line out (or delete it) if you want imperial units for the weather
    ```
 
-3. **Stocks** (Enabled By Default) - This will show 5 pre-defined stocks, their prices, names, daily change, and 52 weeks highs/lows. Pressing the middle button will refresh the prices, they will otherwise update automatically every 15 minutes.
+3. **Stocks** (Enabled By Default) - Tracks up to 15 symbols across 3 pages (5 orbs per page) with live prices, daily change, performance rings, and 52-week range bars. Short pressing the middle button cycles pages; long pressing refreshes quotes immediately (otherwise updated automatically).
 
     There are multiple markets/exchanges supported including crypto and forex, the data for this widget is supplied by twelve-data, info on what data you can pull can be found here: <https://twelvedata.com/exchanges?level=grow>. Simply adjust the 5 stocks in the config file to change the ones you'd like to track, separated by commas.
 
@@ -160,6 +161,11 @@ Once you're done this, you can flash the firmware to your orbs by holding the "b
    ```c
    //#define WEB_DATA_WIDGET_URL "" // Use this to make your own widgets using an    API/Webdata source
    ```
+
+6. **MQTT** (Optional) - Display live values, icons, gauges, sparklines, and camera snapshots from an MQTT broker (e.g., Home Assistant). See [firmware/src/widgets/mqttwidget/README.md](firmware/src/widgets/mqttwidget/README.md).
+7. **5-Zone Clock** (Optional) - Displays 5 configurable world timezones simultaneously with offline DST support.
+8. **Matrix Screen** (Optional) - Animated digital rain across all 5 orbs.
+9. **Pomodoro / Desk Timer** (Optional) - 5-orb `MM : SS` countdown timer with a circular progress ring, Focus / Short Break / Long Break phases, session dots, and ±1 minute quick adjustments.
 
 And thats it, goodluck & happy orbin (:
 

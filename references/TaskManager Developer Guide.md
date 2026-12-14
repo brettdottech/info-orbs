@@ -23,7 +23,7 @@ The `TaskFactory` class is responsible for creating tasks that can be executed b
       "https://example.com/api/data",
       [](int httpCode, const String &response) {
           if (httpCode > 0) {
-              Log.infoln("Response: " + response.c_str());
+              Log.infoln("Response: %s", response.c_str());
           } else {
               Log.infoln("HTTP request failed");
           }
@@ -31,6 +31,19 @@ The `TaskFactory` class is responsible for creating tasks that can be executed b
   );
   TaskManager::getInstance()->addTask(std::move(task));
   ```
+
+---
+
+#### `createHttpGetBinaryTask`
+
+- **Description**: Asynchronously fetches binary data (such as a JPEG snapshot) into a `std::vector<uint8_t>` in RAM without writing to flash/LittleFS. Supports optional `Authorization` headers, a max byte cap, and a cancellation predicate (`isCanceled`) so stale requests abort cleanly on page/widget switches.
+- **Parameters**:
+  - `const String &url`: Source HTTP/HTTPS URL.
+  - `const String &authHeader`: Optional `Authorization` header (pass `""` if unused).
+  - `size_t maxBytes`: Maximum allowed payload size in bytes.
+  - `Task::BinaryResponseCallback callback`: Invoked on `loop()` with `(int httpCode, const std::vector<uint8_t> &data)`.
+  - `Task::CancelCheck isCanceled` (optional): Checked during streaming; returning `true` cancels the transfer.
+- **Returns**: A `std::unique_ptr<Task>` representing the binary HTTP task.
 
 ---
 
@@ -55,7 +68,7 @@ The `TaskFactory` class is responsible for creating tasks that can be executed b
 
 ## TaskManager API Documentation
 
-The `TaskManager` singleton class is responsible for managing and executing tasks. It uses FreeRTOS Tasks to handle task thread execution and it also FreeRTOS semaphores and queues to ensure only a single task can run at a time and also to gaurd against data race conditions.
+The `TaskManager` singleton class is responsible for managing and executing tasks. It runs a Core 0 FreeRTOS worker loop with semaphores and queues to execute queued HTTP/HTTPS requests sequentially while keeping Core 1 (`loop()`) responsive. Consecutive queued requests to the same `scheme://host:port` reuse the open TCP/TLS socket (`HttpSession` keep-alive) and tear it down immediately when the origin changes or the queue drains so TLS heap (~40 KB) stays free at idle.
 
 ### Methods
 
@@ -80,13 +93,13 @@ The `TaskManager` singleton class is responsible for managing and executing task
 - **Example**:
 
   ```cpp
-  auto task = TaskFactory::createHttpTask(
+  auto task = TaskFactory::createHttpGetTask(
       "https://example.com/api/data",
       [](int httpCode, const String &response) {
           if (httpCode > 0) {
-              Log.infoln("Response: " + response.c_str());
+              Log.infoln("Response: %s", response.c_str());
           } else {
-              Log.infoln"HTTP request failed");
+              Log.infoln("HTTP request failed");
           }
       }
   );

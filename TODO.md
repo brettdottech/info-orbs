@@ -1,0 +1,147 @@
+# TODO
+
+## Networking / HTTP Performance
+
+- [x] **HTTP Keep-Alive / TLS socket reuse in `TaskManager` (`TaskFactory` / `TaskManager`)**
+  - Currently each queued HTTP/HTTPS request spawns a new FreeRTOS task, allocates a fresh `WiFiClientSecure`, completes a full DNS + TCP + TLS handshake (~1.5–2s), and tears down the socket before the next queued request starts.
+  - Refactor `TaskManager` to drain consecutive queued requests on a single worker loop while `requestQueue` is non-empty, passing `http.setReuse(true)` and keeping the `HTTPClient` + `WiFiClient`/`WiFiClientSecure` open whenever consecutive queued URLs share the same `scheme://host:port` (e.g., multi-page `StockWidget` batches to `api.twelvedata.com` or fallback `timeapi.io` calls).
+  - Tear down the client and free the ~40 KB TLS heap buffer immediately once the host changes or `requestQueue` drains, so idle RAM stays untouched.
+  - Expected win: follow-up same-host HTTPS requests drop from ~2s to ~0.3s (e.g., 3 stock pages from ~6s to ~2.5–3s).
+
+## Widgets
+
+- [ ] **Per-Orb Composable Dashboard widget (Mix / OrbIt mode)**
+  - Let each of the 5 orbs independently display a chosen mini-view (Analog Clock, Digital Time, Weather Temp/Icon, Single Stock/Crypto Ticker, PC SysMonitor 4-quadrant CPU/GPU/RAM/Temp, AI Quota/Usage Tank, Countdown, or Blank), configured via `/param` and a REST API without writing live values to flash.
+- [ ] **Stock market-hours awareness (`StockWidget`)**
+  - Skip or slow down equity quote polling on weekends and outside market hours while keeping 24/7 crypto/forex pairs (`BTC/USD`, `ETH/USD`, `EUR/USD`, etc.) refreshing on the normal cadence to conserve Twelve Data daily API credits (`800/day` on free tier).
+- [x] **Stock widget visual redesign (`StockWidget`)**
+  - Modernize the orb layout (remove harsh white/grey rectangular bands in favor of a dark circular card aesthetic, add a color-coded performance ring scaled to daily `%` move, cleaner typography hierarchy, and optional 52-week range bar).
+- [x] **Pomodoro / Desk Timer widget**
+  - New widget controlled by the 3 physical buttons (start/pause, reset, switch work/break interval) using the 5 orbs for countdown display and visual progress rings.
+- [ ] **Now Playing / Media widget (Home Assistant / Spotify / Plex)**
+  - Show album art JPEG on Orb 0 (via `TaskFactory::createHttpGetBinaryTask`), track title / artist / source across Orbs 1–3, and a circular playback progress ring on Orb 4, with physical buttons controlling Play/Pause and Next/Prev track.
+- [ ] **Event Countdown widget**
+  - Track up to 5 upcoming dates (vacations, birthdays, trips, deadlines) — one orb per event showing days remaining inside a color-coded countdown ring, configurable in Setup.
+- [ ] **Sports Scoreboard widget (ESPN Free API)**
+  - Track up to 5 favorite teams (NFL, NBA, MLB, NHL, F1, Soccer) via ESPN's free no-key JSON endpoints — one orb per team showing team colors, live score + period/clock, or next game time.
+- [ ] **Homelab / Service Health Monitor widget**
+  - Monitor up to 5 LAN or web endpoints (Home Assistant, NAS, router, Plex, internet) with color-coded up/down rings and live HTTP/TCP response latency (`ms`) per orb.
+- [ ] **Astronomy / Moon Phase & Aurora widget**
+  - 5-orb sky dashboard: rendered Moon phase + illumination %, Sunrise/Sunset daylight arc, UV index / Golden Hour, NOAA Kp Aurora index, and next ISS overhead pass.
+- [ ] **Photo / Pixel-Art Gallery widget (LittleFS)**
+  - Display 5-orb photo strips, pixel art, or seasonal artwork from LittleFS folders uploaded via `/browse`, cycling albums with the middle button.
+- [ ] **Next Meeting / Calendar Countdown widget (Home Assistant / iCal)**
+  - Live countdown ring to the next calendar event (green → amber `< 10m` → red `< 2m`), meeting title, start/end time, and the following event.
+- [ ] **Overhead Flight Tracker widget (OpenSky / local ADS-B `tar1090`)**
+  - Track the nearest aircraft overhead: callsign, aircraft type, compass heading ring, altitude (`ft`), and ground speed / distance.
+- [x] **Ambient Visualizers collection (beyond Matrix Rain)**
+  - 5-orb desk animations selectable via the middle button: fireplace embers, aurora color waves, warp-speed starfield, and breathing rings (pairs with Screensaver widget).
+- [ ] **PC / Workstation Telemetry Gauges widget**
+  - 5 circular gauges for live CPU %, GPU %, CPU/GPU temps, RAM %, and network Mbps (via Glances, HWiNFO, or a lightweight local JSON/MQTT feeder).
+- [ ] **3-Button Desk Toys / Mini-Games widget**
+  - Fun 5-orb desk toys controlled by the 3 physical buttons: 5-orb Dice/Coin roller (D6/D20), Reaction-Time tester, and Memory Sequence.
+- [ ] **Package & Delivery Tracker widget (Home Assistant / 17TRACK / Mail)**
+  - One orb per active delivery showing carrier badge, status ring (Shipped → Out for Delivery → Delivered), and ETA day.
+- [ ] **Daily Habit / Hydration / Stand-Up Counter widget**
+  - Track up to 5 daily goals (water glasses, stand-up breaks, workouts, reading, meds) as circular fill rings incremented via the physical buttons and auto-resetting at midnight.
+- [ ] **RSS / News / Hacker News / Reddit Headlines widget**
+  - Pull top headlines from any RSS/Atom feed (or Hacker News / Reddit JSON) across the 5 orbs, paging through stories with the middle button.
+- [ ] **Webhook / Macro Deck widget (Stream Deck mode)**
+  - Turn the 3 physical buttons (short/medium/long) into programmable HTTP webhook triggers (Home Assistant scenes, OBS, Hue lights, Slack status) with custom icons and labels across the 5 orbs.
+- [ ] **Word / Quote / Dad Joke of the Day widget**
+  - Display a daily word + definition, motivational quote, or joke cleanly across the 5 orbs, with middle button pulling a fresh one on demand.
+- [ ] **Market Sentiment & Macro widget (No API Key)**
+  - Live Fear & Greed Index (`0–100` color-coded gauge arc), BTC dominance, Gold/Silver, and VIX without consuming Twelve Data API credits.
+- [ ] **Language Flashcard widget**
+  - Learn 5 foreign-language words per set — orbs show each word, and the middle button flips to reveal translations or loads the next set.
+- [ ] **Speedtest / WAN Health widget**
+  - Displays latest Download/Upload Mbps, Ping ms, WAN IP, and ISP uptime ring (via Home Assistant Speedtest Tracker or lightweight on-device ping checks).
+- [x] **Lock / pin current widget when auto-rotate is enabled**
+  - Add a toggle (e.g., long-press Left or Right button, plus a lock toggle on `/buttons` Controls) to pause `checkCycleWidgets()` and pin the currently displayed widget even when `widgetCycDelay` auto-rotate is enabled, with a brief on-orb lock/unlock confirmation or subtle status indicator.
+- [x] **Default startup widget (#285)**
+  - Add a Setup option to choose which enabled widget opens on boot instead of always starting on the first widget.
+- [ ] **Screensaver widget (#286)**
+  - Automatically switch to a designated widget (e.g., Clock or Matrix) after a configurable idle timeout, returning on any button press.
+- [x] **On-Device Quick-Action HUD (No Browser Needed)**
+  - A button hold/chord that pops up 5 quick actions right on the orbs (Brightness, Pin View, Sleep, Show IP / QR, Restart) selectable with the 3 physical buttons.
+- [ ] **Improve On-Device Quick Menu UX & discoverability**
+  - Add clearer on-orb visual navigation hints (e.g., `◀ / ▶`, `OK` select, `BACK / EXIT` orb or hold prompt, confirmation step before Reboot, and persistent brightness save option) so the Quick Menu is self-explanatory without memorizing button holds.
+- [x] **Single weather feed selector (#288)**
+  - Replace the three separate `WEATHER_*_FEED` booleans with a single enum/setting.
+- [x] **Weather 3-day forecast upgrade**
+  - Show each forecast day's High & Low together (e.g., `72° / 54°`) on Orb 4 so the full 3-day outlook is visible at a glance without toggling modes.
+- [x] **Weather 3-day precipitation forecast & remove High/Low auto-cycling (`WeatherWidget`)**
+  - Keep Orb 4 permanently on the combined High/Low view by default (no auto-cycling, remove single-temp Highs-only / Lows-only modes) and repurpose Middle Short to toggle a 3-day precipitation chance (`%`) view parsed from all 3 feeds (`precipprob` / `pop` / `precip_probability`).
+- [ ] **Weather 5-Hour Timeline view (`WeatherWidget`)**
+  - Add an hourly forecast mode showing the next 5 hours across all 5 orbs (`2 PM`, `3 PM`, `4 PM`, `5 PM`, `6 PM`) with hourly icon, temperature, and precipitation chance (`%`).
+- [ ] **No-Code JSON-Path API widget (Zero Middleware)**
+  - Point any of the 5 orbs at any public or LAN JSON URL + a `jsonfield` path + label + unit directly in Setup (no PHP/custom middleware needed like `WebDataWidget`).
+- [ ] **Photo Frame widget (deferred)**
+  - Revisit a photo frame widget later with a cleaner, ESP32-friendly image source (direct Google Photos album scraping is too heavy at 1.43 MB HTML, and Google deprecated the Photos Library API in March 2025).
+- [ ] **Fix MQTT widget Setup parameters (`MQTTWidget`)**
+  - `MqttWidget` currently puts all of its configuration fields under Advanced instead of exposing primary settings (host, port, setup topic, etc.) directly in the section.
+- [x] **Reformat FiveZone widget Setup as a table & verify business hours (`FiveZoneWidget`)**
+  - Group the 5 time zones into a clean table/grid per zone on `/param` (name, timezone, work start/end) instead of separate flat lists, and audit whether the business hours highlighting/logic works correctly.
+- [x] **Fix MQTT widget button labels (`MQTTWidget`)**
+  - Fix inaccurate button labels in `MQTTWidget::getButtonLabel()` (e.g., fallback Middle Short says `"Next Page"` when `changeMode()` only redraws, and all buttons show generic `"Publish MQTT"` when `buttonTopic` is set instead of reflecting the actual button actions).
+
+## WebPortal / Integrations
+
+- [x] **Improve Setup (`/param`) restart notice**
+  - Replace the unhelpful generic restart message at the bottom of `/param` with clearer feedback (e.g., indicate which changed settings actually require a reboot vs. apply live, or show a clear post-save banner).
+- [ ] **Live Brightness Slider & Display Sleep/Wake on Controls (`/buttons`)**
+  - Add an instant brightness slider (`0–255`) and a one-tap "Sleep Screens" (blank display) toggle on `/buttons` (backed by a lightweight `/brightness` endpoint) for movies, bedtime, or calls without waiting for night mode.
+- [ ] **Browser OTA Firmware Updates (`/update`)**
+  - Upload a compiled `firmware.bin` directly from the WebPortal with a live progress bar using ESP32's built-in `Update` library (no USB cable needed once mounted).
+- [ ] **Per-Widget Custom Order & Time-of-Day Schedule**
+  - Drag-and-drop widget rotation order on `/param` and optional time-of-day rules (e.g., show Stocks during market hours, Clock/Weather in the morning, Timer/MQTT during work hours).
+- [ ] **Visual 5-Orb Layout Designer for MQTT / WebData**
+  - Interactive WebPortal tool with 5 live round orb previews to configure colors, fonts, icons, rim gauges, and sparklines visually and export/publish the exact `MQTT_SETUP_TOPIC` JSON.
+- [ ] **Live Telemetry Sparklines on `/diagnostics` (Status Page)**
+  - Keep a rolling 60-sample history of CPU %, Free Heap, and WiFi RSSI in RAM and render mini SVG trend charts on `/diagnostics`.
+- [x] **Custom Hostname in Setup**
+  - Expose a configurable device DHCP hostname on `/param` (mDNS omitted to preserve ~22 KB contiguous TLS heap).
+- [x] **Config Profiles on `/backup` (LittleFS Snapshots)**
+  - Save and switch between named configuration profiles stored on LittleFS (e.g., Workday, Weekend, Minimal) in one tap from `/backup`.
+- [x] **Custom Boot Splash / Welcome Theme (LittleFS)**
+  - Allow custom greeting text or 5-orb welcome splash JPEGs uploaded via `/browse` to replace the default boot screen.
+- [x] **API Key Header (`X-API-Key`) for Automations**
+  - Allow Home Assistant and scripts to call `/button`, `/widget`, `/notify`, `/brightness`, and `/diagnostics.json` with a dedicated API token even when WebPortal Basic Auth is enabled.
+- [x] **Live Log Search & Level Filter Chips on `/logs`**
+  - Add client-side keyword search and `ERROR / WARN / INFO / TRACE` filter pills to the WebPortal Logs page for easier debugging without USB serial.
+- [ ] **Browser Pixel-Art / Icon Editor (`/draw`)**
+  - Interactive grid editor in the WebPortal to sketch custom icons or badges and push them directly to an orb or save them to LittleFS.
+- [x] **Sunrise / Sunset-Synced Night Mode**
+  - Automatically dim and undim the orbs based on actual local sunrise/sunset times (computed offline from lat/lon or pulled from `WeatherWidget`) instead of fixed clock hours.
+- [x] **Persistent Crash / Reboot History (`/diagnostics`)**
+  - Record the last few reboot reasons, uptime before reset, active widget, and free heap in LittleFS/NVS so `/diagnostics` shows reboot history even without USB serial attached.
+- [x] **WebPortal Mobile PWA ("Add to Home Screen")**
+  - Add a `manifest.json` and inline SVG app icon so the Info Orbs WebPortal can be installed on a phone's home screen and launched full-screen like a native remote app.
+- [ ] **Home Assistant MQTT Auto-Discovery & Control Channel**
+  - Publish Home Assistant MQTT discovery payloads and subscribe to a control topic so HA automations can turn displays off/on (e.g., dim to 0 / blank screens on bedtime or away), set brightness, switch active widget, and toggle night mode / auto-rotate lock.
+- [ ] **ESPHome Integration / Native Home Assistant Firmware Option**
+  - Expose Info Orbs via ESPHome (native Home Assistant API, OTA updates, brightness/display switches, widget selector, and sensors) as an alternative or companion to the standalone Arduino firmware.
+- [x] **Optional WebPortal authentication (#178)**
+  - Add optional Basic HTTP auth or PIN protection for the LAN WebPortal.
+- [x] **Stock symbol validation in the WebPortal (`/param`)**
+  - Validate the `stockList` field directly in the browser (check symbol format, max 15 tickers, 200-char limit, invalid characters/quotes, duplicates) and optionally offer a "Test symbols" check against Twelve Data before saving.
+- [ ] **Temporary Notification / Alert Takeover (REST & MQTT)**
+  - Add a REST endpoint (e.g., `POST /notify`) and optional MQTT topic so Home Assistant or scripts can temporarily display a multi-orb alert banner (title, message, accent color, duration) across the 5 orbs and automatically restore the previous widget afterward.
+- [ ] **MQTT Security Cameras category cycling & event snapshots (Home Assistant)**
+  - Add an `input_select.info_orbs_camera_mode` helper (`Live`, `Person`, `Vehicle`, `Animal`, `Motion`) cycled via the middle button while on the `Cameras` page, showing per-camera last-seen timestamps and event thumbnail snapshots (via UniFi Protect's `/api/unifiprotect/thumbnail/<nvr_id>/<event_id>?w=240&h=135` with `imgauth`, or `camera.snapshot` + `local_file` cameras resized through `/api/camera_proxy`).
+- [x] **Web UI / Portal polish & redesign**
+  - Improve overall WebPortal layout, navigation (e.g., top nav bar/tabs instead of bouncing back to `/` between pages), custom styled controls/dropdowns, mobile ergonomics, and cleaner configuration UX on `/param`.
+- [x] **WebPortal branding, live Home/Controls sync, and clearer auto-refresh labels**
+  - Remove remaining `"WiFiManager"` branding/titles from the web pages (use `"Info Orbs"` instead).
+  - Auto-update the Home (`/`) dashboard tiles (local time, system info, WiFi signal, and active widget) via periodic polling of `/diagnostics.json`.
+  - Rename the `"Auto"` toggle on the Status (`/diagnostics`) and Logs (`/logs`) pages to a clearer label such as `"Auto-refresh"`.
+  - Fix stale button labels on the Controls (`/buttons`) page by returning updated state from `/button` and periodically syncing active widget, lock state, and button labels from `/diagnostics.json` (eliminating the `150 ms` race during slower draws, auto-rotate, physical button presses, and async MQTT `buttonlabels` updates).
+
+## Reliability / CI
+
+- [x] **Host-side HTTP Soak Test (`scripts/soak_test.py`)**
+  - Host-driven soak runner that cycles widgets/visualizers and exercises WebPortal endpoints over HTTP, logs heap/CPU/RSSI/latency trends to `build/soak_log.jsonl`, and automatically detects + decodes panics via `addr2line` against `build/elf_archive/<elf_sha>.elf`.
+- [ ] **CI Feature-Flag Build Matrix**
+  - Add preset builds (`clock-only`, `minimal`, `all-widgets`) to `.github/workflows/platformio.yml` so enabling or disabling any `INCLUDE_*` macro never silently breaks compilation.
+- [ ] **WiFi Auto-Recovery AP Fallback**
+  - If WiFi stays disconnected for an extended period (e.g., 5+ minutes after reconnect attempts fail), automatically re-open the setup AP portal instead of retrying indefinitely.
