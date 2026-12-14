@@ -1,0 +1,191 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>InfoOrbs Controls</title>
+  <link rel="stylesheet" href="common.css">
+  <style>
+    .wgrid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 8px; }
+    .bgrid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+    .bgrid button { padding: 10px 6px; font-size: 13px; line-height: 1.25; }
+    .bgrid button .act { display: block; font-weight: 600; font-size: 13px; color: #fff; }
+    .bgrid button .sub { display: block; font-size: 11px; color: #999; margin-top: 3px; font-weight: 400; }
+    .bgrid button.unused { opacity: 0.45; }
+    .bgrid button.unused .act { color: #888; font-weight: 400; }
+    #wgrid button.active { background: #1fa3ec; font-weight: bold; }
+    #wgrid button.active:hover { background: #1689c8; }
+    .lock-wrap { margin-top: 10px; }
+    #lockBtn.locked { background: #d9822b; color: #fff; font-weight: 600; }
+    #lockBtn.locked:hover { background: #c27120; }
+  </style>
+</head>
+<body>
+  <h2>InfoOrbs Controls</h2>
+  <div class="card">
+    <h3>Widgets</h3>
+    <div class="wgrid" id="wgrid">{{WIDGET_BUTTONS}}</div>
+    <div class="lock-wrap">
+      <button id="lockBtn" class="sec" onclick="toggleLock()">Pin Current View</button>
+    </div>
+  </div>
+  <div class="card">
+    <h3>Buttons <span id="activeLbl" style="color:#888;font-weight:400;font-size:13px;"></span></h3>
+    <div class="bgrid" id="bgrid">
+      <button class="sec" data-btn="left" data-state="short" onclick="sendBtn('left','short')"></button>
+      <button class="sec" data-btn="middle" data-state="short" onclick="sendBtn('middle','short')"></button>
+      <button class="sec" data-btn="right" data-state="short" onclick="sendBtn('right','short')"></button>
+      <button class="sec" data-btn="left" data-state="medium" onclick="sendBtn('left','medium')"></button>
+      <button class="sec" data-btn="middle" data-state="medium" onclick="sendBtn('middle','medium')"></button>
+      <button class="sec" data-btn="right" data-state="medium" onclick="sendBtn('right','medium')"></button>
+      <button class="sec" data-btn="left" data-state="long" onclick="sendBtn('left','long')"></button>
+      <button class="sec" data-btn="middle" data-state="long" onclick="sendBtn('middle','long')"></button>
+      <button class="sec" data-btn="right" data-state="long" onclick="sendBtn('right','long')"></button>
+    </div>
+  </div>
+  <script>
+    const CAP = s => s.charAt(0).toUpperCase() + s.slice(1);
+    const INITIAL_LABELS = {{BUTTON_LABELS_JSON}};
+    let isLocked = {{WIDGET_LOCKED}};
+    let autoCycleEnabled = {{AUTO_CYCLE_ENABLED}};
+
+    function updateLockBtn(locked, autoCycle) {
+      isLocked = !!locked;
+      if (autoCycle !== undefined) autoCycleEnabled = !!autoCycle;
+      const btn = document.getElementById('lockBtn');
+      if (!btn) return;
+      if (!autoCycleEnabled) {
+        btn.disabled = true;
+        btn.style.opacity = '0.45';
+        btn.classList.remove('locked');
+        btn.classList.add('sec');
+        btn.textContent = 'Auto-Rotate Off (Enable in Setup)';
+        return;
+      }
+      btn.disabled = false;
+      btn.style.opacity = '';
+      btn.classList.toggle('locked', isLocked);
+      btn.classList.toggle('sec', !isLocked);
+      btn.textContent = isLocked ? 'View Pinned (Auto-Rotate Paused) — Tap to Unlock' : 'Pin Current View (Pause Auto-Rotate)';
+    }
+
+    function updateButtonLabels(widgetName, labels) {
+      const lbl = document.getElementById('activeLbl');
+      if (lbl) lbl.textContent = widgetName ? ('— ' + widgetName) : '';
+      const map = labels || {};
+      document.querySelectorAll('#bgrid button').forEach(btn => {
+        const b = btn.dataset.btn;
+        const s = btn.dataset.state;
+        const action = map[b + '.' + s] || '';
+        btn.classList.toggle('unused', !action);
+        btn.textContent = '';
+        const actSpan = document.createElement('span');
+        actSpan.className = 'act';
+        actSpan.textContent = action || '—';
+        const subSpan = document.createElement('span');
+        subSpan.className = 'sub';
+        subSpan.textContent = CAP(b) + ' · ' + CAP(s);
+        btn.appendChild(actSpan);
+        btn.appendChild(subSpan);
+      });
+    }
+
+    let reqSeq = 0;
+    let syncTimer = null;
+    function resetSyncTimer() {
+      if (syncTimer) clearInterval(syncTimer);
+      syncTimer = setInterval(syncState, 5000);
+    }
+
+    async function toggleLock() {
+      const seq = ++reqSeq;
+      resetSyncTimer();
+      try {
+        const r = await fetch('/lock', { method: 'POST' });
+        const d = await r.json();
+        if (seq === reqSeq && d.ok) {
+          updateLockBtn(d.locked, d.auto_cycle);
+          const cur = document.querySelector('#wgrid button.active');
+          updateButtonLabels(cur ? cur.textContent : '', d.buttons);
+        }
+      } catch (e) {}
+    }
+
+    async function selectWidget(idx) {
+      const seq = ++reqSeq;
+      resetSyncTimer();
+      document.querySelectorAll('#wgrid button').forEach(b => {
+        b.classList.remove('active');
+        b.classList.add('sec');
+      });
+      const el = document.getElementById('w' + idx);
+      if (el) {
+        el.classList.remove('sec');
+        el.classList.add('active');
+      }
+      try {
+        const r = await fetch('/widget?index=' + idx, { method: 'POST' });
+        const d = await r.json();
+        if (seq === reqSeq && d.ok) {
+          updateButtonLabels(d.name, d.buttons);
+        }
+      } catch (e) {}
+    }
+
+    function applyWidgetState(activeName, locked, buttons, autoCycle) {
+      if (activeName !== undefined) {
+        document.querySelectorAll('#wgrid button').forEach(b => {
+          const isAct = b.textContent === activeName;
+          b.classList.toggle('active', isAct);
+          b.classList.toggle('sec', !isAct);
+        });
+      }
+      if (locked !== undefined || autoCycle !== undefined) {
+        updateLockBtn(locked !== undefined ? locked : isLocked, autoCycle);
+      }
+      const cur = document.querySelector('#wgrid button.active');
+      updateButtonLabels(activeName !== undefined ? activeName : (cur ? cur.textContent : ''), buttons);
+    }
+
+    let syncInFlight = false;
+    async function syncState() {
+      if (syncInFlight || document.visibilityState === 'hidden') return;
+      const seq = reqSeq;
+      syncInFlight = true;
+      try {
+        const r = await fetch('/controls/state.json', { cache: 'no-store' });
+        if (r.ok && seq === reqSeq) {
+          const d = await r.json();
+          if (d && seq === reqSeq) {
+            applyWidgetState(d.active_widget, d.widget_locked, d.buttons, d.auto_cycle);
+          }
+        }
+      } catch (e) {} finally {
+        syncInFlight = false;
+      }
+    }
+
+    async function sendBtn(name, state) {
+      const seq = ++reqSeq;
+      resetSyncTimer();
+      try {
+        const r = await fetch('/button?name=' + encodeURIComponent(name) + '&state=' + encodeURIComponent(state), { method: 'POST' });
+        if (r.ok && seq === reqSeq) {
+          const d = await r.json();
+          if (d && d.ok && seq === reqSeq) {
+            applyWidgetState(d.active_widget, d.widget_locked, d.buttons, d.auto_cycle);
+          }
+        }
+      } catch (e) {}
+    }
+
+    const initialActive = document.querySelector('#wgrid button.active');
+    updateLockBtn(isLocked, autoCycleEnabled);
+    updateButtonLabels(initialActive ? initialActive.textContent : '', INITIAL_LABELS);
+    resetSyncTimer();
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState === 'visible') syncState();
+    });
+  </script>
+</body>
+</html>

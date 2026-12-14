@@ -11,7 +11,7 @@ ParqetWidget::ParqetWidget(ScreenManager &manager, ConfigManager &config)
     : Widget(manager, config),
       m_drawTimer(addDrawRefreshFrequency(PARQET_DRAW_DELAY)),
       m_updateTimer(addUpdateRefreshFrequency(PARQET_UPDATE_DELAY)) {
-    Serial.printf("Constructing ParqetWidget, portfolioId=%s\n", m_portfolioId.c_str());
+    Log.traceln("Constructing ParqetWidget, portfolioId=%s", m_portfolioId.c_str());
     m_enabled = (INCLUDE_PARQET == WIDGET_ON);
     m_config.addConfigBool("ParqetWidget", "pqEnabled", &m_enabled, t_enableWidget);
     m_config.addConfigString("ParqetWidget", "pqportfoId", &m_portfolioId, 50, t_pqPortfolioId);
@@ -26,6 +26,15 @@ ParqetWidget::ParqetWidget(ScreenManager &manager, ConfigManager &config)
     m_curMode = m_defaultMode;
     m_curPerfMeasure = m_defaultPerfMeasure;
     m_curPerfChartMeasure = m_defaultPerfChartMeasure;
+    addButtonAction(BUTTON_OK, BTN_SHORT, "Next Page", [this]() { draw(true); });
+    addButtonAction(BUTTON_OK, BTN_MEDIUM, "Timeframe", [this]() {
+        m_curMode = (m_curMode + 1) % PARQET_MODE_COUNT;
+        update(true);
+    });
+    addButtonAction(BUTTON_OK, BTN_LONG, "Reset Timeframe", [this]() {
+        m_curMode = m_defaultMode;
+        update(true);
+    });
 }
 
 void ParqetWidget::setup() {
@@ -60,9 +69,9 @@ void ParqetWidget::draw(bool force) {
             // Update the stocks only if necessary
             for (int8_t i = 0; i < stockDisplays; i++) {
                 int8_t displayIdx = startDisplay + i;
-                int8_t holdingIdx = m_holdingsDisplayFrom + i;
-                if (holdingIdx < m_portfolio.getHoldingsCount()) {
-                    ParqetHoldingDataModel holding = m_portfolio.getHolding(holdingIdx);
+                int holdingIdx = m_holdingsDisplayFrom + i;
+                if (holdingIdx >= 0 && holdingIdx < m_portfolio.getHoldingsCount()) {
+                    ParqetHoldingDataModel &holding = m_portfolio.getHolding(holdingIdx);
                     displayStock(displayIdx, holding, TFT_BLACK, TFT_WHITE);
                 } else {
                     clearScreen(displayIdx, TFT_BLACK);
@@ -81,34 +90,15 @@ void ParqetWidget::draw(bool force) {
 }
 
 void ParqetWidget::update(bool force) {
-
-    Serial.println("Update ParqetPortfolio");
-    if (m_everDrawn && m_showClock) {
+    Log.infoln("Update ParqetPortfolio");
+    if (updatePortfolio(force) && m_everDrawn && m_showClock) {
+        m_manager.setFont(DEFAULT_FONT);
         displayClock(0, TFT_BLACK, TFT_WHITE, "Updating", TFT_RED);
-    }
-    updatePortfolio();
-}
-
-void ParqetWidget::buttonPressed(uint8_t buttonId, ButtonState state) {
-    if (buttonId == BUTTON_OK && state == BTN_SHORT) {
-        // Force drawing to show the next set of stocks
-        draw(true);
-    } else if (buttonId == BUTTON_OK && state == BTN_MEDIUM) {
-        // Change timeframe and force update
-        m_curMode++;
-        if (m_curMode >= PARQET_MODE_COUNT) {
-            m_curMode = 0;
-        }
-        update(true);
-    } else if (buttonId == BUTTON_OK && state == BTN_LONG) {
-        // Reset view to default timeframe and reload
-        m_curMode = m_defaultMode;
-        update(true);
     }
 }
 
 String ParqetWidget::getTimeframe() {
-    if (m_curMode < PARQET_MODE_COUNT) {
+    if (m_curMode >= 0 && m_curMode < PARQET_MODE_COUNT) {
         return m_modes[m_curMode];
     } else {
         return m_modes[0];
@@ -116,7 +106,7 @@ String ParqetWidget::getTimeframe() {
 }
 
 String ParqetWidget::getPerfMeasure() {
-    if (m_curPerfMeasure < PARQET_PERF_COUNT) {
+    if (m_curPerfMeasure >= 0 && m_curPerfMeasure < PARQET_PERF_COUNT) {
         return m_perfMeasures[m_curPerfMeasure];
     } else {
         return m_perfMeasures[0];
@@ -124,23 +114,23 @@ String ParqetWidget::getPerfMeasure() {
 }
 
 String ParqetWidget::getPerfChartMeasure() {
-    if (m_curPerfChartMeasure < PARQET_PERF_CHART_COUNT) {
+    if (m_curPerfChartMeasure >= 0 && m_curPerfChartMeasure < PARQET_PERF_CHART_COUNT) {
         return m_perfChartMeasures[m_curPerfChartMeasure];
     } else {
         return m_perfChartMeasures[0];
     }
 }
 
-ParqetDataModel ParqetWidget::getPortfolio() {
+ParqetDataModel &ParqetWidget::getPortfolio() {
     return m_portfolio;
 }
 
-void ParqetWidget::updatePortfolio() {
+bool ParqetWidget::updatePortfolio(bool highPriority) {
     PARQET_DEBUG_PRINT_MEM("Begin .updatePortfolio()");
     if (m_portfolioId.empty() || m_proxyUrl.empty()) {
-        return;
+        return false;
     }
-    Serial.printf("Parqet: Update Portfolio %s\n", m_portfolioId.c_str());
+    Log.infoln("Parqet: Update Portfolio %s", m_portfolioId.c_str());
     String httpRequestAddress = String(m_proxyUrl.c_str());
     httpRequestAddress += "?id=" + String(m_portfolioId.c_str()) + "&timeframe=" + getTimeframe() + "&perf=" + getPerfMeasure() + "&perfChart=" + getPerfChartMeasure();
 
@@ -150,15 +140,16 @@ void ParqetWidget::updatePortfolio() {
         });
 
     if (!task) {
-        Serial.println("Failed to create parqet task");
-        return;
+        Log.errorln("Failed to create parqet task");
+        return false;
     }
 
-    bool success = TaskManager::getInstance()->addTask(std::move(task));
+    bool success = TaskManager::getInstance()->addTask(std::move(task), highPriority);
     if (!success) {
-        Serial.println("Failed to add parqet task");
-        return;
+        Log.errorln("Failed to add parqet task");
+        return false;
     }
+    return true;
 }
 
 void ParqetWidget::processResponse(int httpCode, const String &response) {
@@ -210,7 +201,7 @@ void ParqetWidget::processResponse(int httpCode, const String &response) {
                 JsonVariant perf = doc["performance"];
                 ParqetHoldingDataModel h = ParqetHoldingDataModel();
                 h.setId("total");
-                h.setName("T O T A L");
+                h.setName(i18n(t_pqTotal));
                 h.setPurchasePrice(perf["valueStart"].as<float>());
                 h.setPurchaseValue(perf["valueStart"].as<float>());
                 h.setCurrentPrice(perf["valueNow"].as<float>());
@@ -234,20 +225,19 @@ void ParqetWidget::processResponse(int httpCode, const String &response) {
                 chartsArray[count++] = val.as<float>();
             }
             m_portfolio.setChartData(chartsArray, count);
-
+            m_holdingsDisplayFrom = 0;
+            m_changed = true;
+            requestDraw();
         } else {
             // Handle JSON deserialization error
-            Serial.println("deserializeJson() failed");
-            Serial.println(error.c_str());
+            Log.errorln("ParqetWidget deserializeJson() failed: %s", error.c_str());
         }
     } else {
         // Handle HTTP request error
-        Serial.printf("HTTP request failed, error: %d\n", httpCode);
+        Log.errorln("ParqetWidget HTTP request failed, error: %d", httpCode);
     }
 
     PARQET_DEBUG_PRINT_MEM("Parqet portfolio update complete");
-    m_holdingsDisplayFrom = 0;
-    m_changed = true;
 }
 
 void ParqetWidget::clearScreen(int8_t displayIndex, int32_t background) {
@@ -256,7 +246,9 @@ void ParqetWidget::clearScreen(int8_t displayIndex, int32_t background) {
 }
 
 void ParqetWidget::displayClock(int8_t displayIndex, uint32_t background, uint32_t color, String extra, uint32_t extraColor) {
-    // Serial.printf("displayClock at screen %d\n", displayIndex);
+    if (!m_time) {
+        return;
+    }
     m_manager.selectScreen(displayIndex);
 
     int clky = 105;
@@ -274,7 +266,8 @@ void ParqetWidget::displayClock(int8_t displayIndex, uint32_t background, uint32
     m_manager.drawString(extra, ScreenCenterX, 27, 18, Align::MiddleCenter);
 
     m_manager.fillRect(0, 190, 240, 50, extraColor);
-    const String timeframe = i18nStr(t_pqTimeframes, m_curMode);
+    int modeIdx = (m_curMode >= 0 && m_curMode < PARQET_MODE_COUNT) ? m_curMode : 0;
+    const String timeframe = i18nStr(t_pqTimeframes, modeIdx);
     m_manager.drawString(timeframe, ScreenCenterX, 210, 16, Align::MiddleCenter);
 }
 
@@ -304,35 +297,40 @@ void ParqetWidget::displayStock(int8_t displayIndex, ParqetHoldingDataModel &sto
         int maxChartData = 200;
         int endLine = 171;
         int spaceInBetween = (maxChartData / chartDataCount) - 1;
-        int xOffset = (240 - (spaceInBetween + 1) * (chartDataCount - 1)) / 2;
         m_portfolio.getChartDataScale(chartHeight, scale, minVal, maxVal, chartMinVal);
         int zeroAtY = endLine + round(chartMinVal * scale);
-        // Serial.printf("Scale: %f, minVal: %f, maxVal: %f, zeroAtY: %d, siB=%d, xOff=%d\n", scale, minVal, maxVal, zeroAtY, spaceInBetween, xOffset);
-        for (int i = 0; i < chartDataCount; i++) {
-            int x = (spaceInBetween + 1) * i + xOffset;
-            int y = zeroAtY - round(chartData[i] * scale);
-            bool positive = chartData[i] >= 0;
-            // Serial.printf("Drawing line %d, v=%f, @ %d/%d\n", i, chartData[i], x, y);
-            if (spaceInBetween == 0) {
-                // Draw one line
+        if (spaceInBetween < 0) {
+            // More data points than horizontal chart pixels: map across maxChartData width cleanly
+            int xOffset = (240 - maxChartData) / 2;
+            for (int i = 0; i < chartDataCount; i++) {
+                int x = xOffset + (i * (maxChartData - 1)) / (chartDataCount - 1);
+                int y = zeroAtY - round(chartData[i] * scale);
+                bool positive = chartData[i] >= 0;
                 m_manager.drawLine(x, zeroAtY, x, y, positive ? TFT_DARKGREEN : TFT_RED);
-            } else if (spaceInBetween == 1) {
-                // Draw two lines
-                m_manager.drawLine(x, zeroAtY, x, y, positive ? TFT_DARKGREEN : TFT_RED);
-                m_manager.drawLine(x + 1, zeroAtY, x + 1, y, positive ? TFT_DARKGREEN : TFT_RED);
-            } else {
-                // Draw rect
-                int myY = zeroAtY;
-                // Calc height
-                int h = y - zeroAtY;
-                if (h < 0) {
-                    // Height is negative, but fillRect() does not support this
-                    // Move Y and invert height
-                    h *= -1;
-                    myY -= h;
+            }
+        } else {
+            int xOffset = (240 - (spaceInBetween + 1) * (chartDataCount - 1)) / 2;
+            for (int i = 0; i < chartDataCount; i++) {
+                int x = (spaceInBetween + 1) * i + xOffset;
+                int y = zeroAtY - round(chartData[i] * scale);
+                bool positive = chartData[i] >= 0;
+                if (spaceInBetween == 0) {
+                    // Draw one line
+                    m_manager.drawLine(x, zeroAtY, x, y, positive ? TFT_DARKGREEN : TFT_RED);
+                } else if (spaceInBetween == 1) {
+                    // Draw two lines
+                    m_manager.drawLine(x, zeroAtY, x, y, positive ? TFT_DARKGREEN : TFT_RED);
+                    m_manager.drawLine(x + 1, zeroAtY, x + 1, y, positive ? TFT_DARKGREEN : TFT_RED);
+                } else {
+                    // Draw rect
+                    int myY = zeroAtY;
+                    int h = y - zeroAtY;
+                    if (h < 0) {
+                        h *= -1;
+                        myY -= h;
+                    }
+                    m_manager.fillRect(x - spaceInBetween / 2, myY, spaceInBetween, h, positive ? TFT_DARKGREEN : TFT_RED);
                 }
-                // Serial.printf("Drawing rect %d, v=%f, @ %d/%d/%d/%d\n", i, chartData[i], x - spaceInBetween/2, myY, spaceInBetween, h);
-                m_manager.fillRect(x - spaceInBetween / 2, myY, spaceInBetween, h, positive ? TFT_DARKGREEN : TFT_RED);
             }
         }
         // display.drawLine(0, zeroAtY, 240, zeroAtY, TFT_WHITE);

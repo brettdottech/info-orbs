@@ -15,7 +15,9 @@ ScreenManager::ScreenManager(TFT_eSPI &tft) : m_tft(tft) {
     }
 
     m_tft.init();
-    m_tft.setRotation(ConfigManager::getInstance()->getConfigInt("orbRotation", ORB_ROTATION));
+    int orbRotation = ConfigManager::getInstance()->getConfigInt("orbRotation", ORB_ROTATION);
+    m_rotateDisplays = (orbRotation == 1 || orbRotation == 2);
+    m_tft.setRotation(orbRotation);
     m_tft.fillScreen(TFT_WHITE);
     m_tft.setTextDatum(MC_DATUM);
     reset();
@@ -33,17 +35,17 @@ ScreenManager::ScreenManager(TFT_eSPI &tft) : m_tft(tft) {
     m_render.setDrawer(m_tft);
 
     Log.noticeln("ScreenManager initialized");
-    Log.noticeln("TFT_MOSI: %s", String(TFT_MOSI));
-    Log.noticeln("TFT_MISO: %s", String(TFT_MISO));
-    Log.noticeln("TFT_SCLK: %s", String(TFT_SCLK));
-    Log.noticeln("TFT_CS: %s", String(TFT_CS));
-    Log.noticeln("TFT_DC: %s", String(TFT_DC));
-    Log.noticeln("TFT_RST: %s", String(TFT_RST));
-    Log.noticeln("SCREEN_1_CS: %s", String(SCREEN_1_CS));
-    Log.noticeln("SCREEN_2_CS: %s", String(SCREEN_2_CS));
-    Log.noticeln("SCREEN_3_CS: %s", String(SCREEN_3_CS));
-    Log.noticeln("SCREEN_4_CS: %s", String(SCREEN_4_CS));
-    Log.noticeln("SCREEN_5_CS: %s", String(SCREEN_5_CS));
+    Log.noticeln("TFT_MOSI: %d", TFT_MOSI);
+    Log.noticeln("TFT_MISO: %d", TFT_MISO);
+    Log.noticeln("TFT_SCLK: %d", TFT_SCLK);
+    Log.noticeln("TFT_CS: %d", TFT_CS);
+    Log.noticeln("TFT_DC: %d", TFT_DC);
+    Log.noticeln("TFT_RST: %d", TFT_RST);
+    Log.noticeln("SCREEN_1_CS: %d", SCREEN_1_CS);
+    Log.noticeln("SCREEN_2_CS: %d", SCREEN_2_CS);
+    Log.noticeln("SCREEN_3_CS: %d", SCREEN_3_CS);
+    Log.noticeln("SCREEN_4_CS: %d", SCREEN_4_CS);
+    Log.noticeln("SCREEN_5_CS: %d", SCREEN_5_CS);
 
     instance = this;
 }
@@ -60,29 +62,31 @@ void ScreenManager::setFont(TTF_Font font) {
         // just unload
         return;
     }
-    // 0 is success
-    FT_Error error = 1;
-    switch (font) {
-    case ROBOTO_REGULAR:
-        error = m_render.loadFont(robotoRegular_start, robotoRegular_end - robotoRegular_start);
-        break;
+    auto tryLoad = [&](TTF_Font f) -> FT_Error {
+        switch (f) {
+        case ROBOTO_REGULAR:
+            return m_render.loadFont(robotoRegular_start, robotoRegular_end - robotoRegular_start);
+        case FINAL_FRONTIER:
+            return m_render.loadFont(finalFrontier_start, finalFrontier_end - finalFrontier_start);
+        case DSEG7:
+            return m_render.loadFont(dseg7_start, dseg7_end - dseg7_start);
+        case DSEG14:
+            return m_render.loadFont(dseg14_start, dseg14_end - dseg14_start);
+        default:
+            return 1;
+        }
+    };
 
-    case FINAL_FRONTIER:
-        error = m_render.loadFont(finalFrontier_start, finalFrontier_end - finalFrontier_start);
-        break;
-
-    case DSEG7:
-        error = m_render.loadFont(dseg7_start, dseg7_end - dseg7_start);
-        break;
-
-    case DSEG14:
-        error = m_render.loadFont(dseg14_start, dseg14_end - dseg14_start);
-        break;
+    // 0 is success; retry briefly if Core 0 is at peak TLS handshake heap usage
+    FT_Error error = tryLoad(font);
+    if (error != 0) {
+        vTaskDelay(pdMS_TO_TICKS(50));
+        error = tryLoad(font);
     }
     if (error == 0) {
         m_curFont = font;
     } else {
-        Log.errorln("Unable to load TTF font %d", font);
+        Log.errorln("Unable to load TTF font %d (freeHeap=%u, maxBlk=%u)", font, ESP.getFreeHeap(), ESP.getMaxAllocHeap());
     }
 }
 
@@ -96,12 +100,18 @@ OpenFontRender &ScreenManager::getRender() {
 
 // Selects a single screen
 void ScreenManager::selectScreen(int screen) {
+    // Deselect all screens first: writing CS pins in a single pass can briefly
+    // leave both the old and new screen selected at the same time, letting SPI
+    // data leak to the wrong orb during the transition.
     for (int i = 0; i < NUM_SCREENS; i++) {
-        int orbRotation = ConfigManager::getInstance()->getConfigInt("orbRotation", ORB_ROTATION);
-        bool rotateDisplays = orbRotation == 1 || orbRotation == 2;
-        int currentDisplay = rotateDisplays ? NUM_SCREENS - i - 1 : i;
-        digitalWrite(m_screen_cs[currentDisplay], i == screen ? LOW : HIGH);
+        digitalWrite(m_screen_cs[i], HIGH);
     }
+    if (screen < 0 || screen >= NUM_SCREENS) {
+        Log.warningln("selectScreen: invalid screen index %d", screen);
+        return;
+    }
+    int targetDisplay = m_rotateDisplays ? NUM_SCREENS - screen - 1 : screen;
+    digitalWrite(m_screen_cs[targetDisplay], LOW);
 }
 
 // Fills all screens with a color
@@ -182,6 +192,9 @@ void ScreenManager::reset() {
 }
 
 unsigned int ScreenManager::calculateFitFontSize(uint32_t limit_width, uint32_t limit_height, Layout layout, const String &text) {
+    if (m_curFont == TTF_Font::NONE || text.isEmpty()) {
+        return 0;
+    }
     unsigned int calcFontSize = m_render.calculateFitFontSize(limit_width, limit_height, layout, text.c_str());
     // Log.traceln("calcFitFontSize: t=%s, w=%d, h=%d -> fs=%d", str, limit_width, limit_height, calcFontSize);
     return calcFontSize;
@@ -193,6 +206,10 @@ void ScreenManager::drawString(const String &text, int x, int y) {
 }
 
 void ScreenManager::drawString(const String &text, int x, int y, unsigned int fontSize, Align align, int32_t fgColor, int32_t bgColor, bool applyScale) {
+    if (m_curFont == TTF_Font::NONE) {
+        Log.warningln("drawString skipped: no TTF font loaded");
+        return;
+    }
 
     if (fontSize == 0) {
         // Keep current font size
@@ -226,7 +243,16 @@ void ScreenManager::drawCentreString(const String &text, int x, int y, unsigned 
 }
 
 void ScreenManager::drawFittedString(const String &text, int x, int y, int limit_w, int limit_h, Align align) {
+    if (m_curFont == TTF_Font::NONE || text.isEmpty()) {
+        if (m_curFont == TTF_Font::NONE) {
+            Log.warningln("drawFittedString skipped: no TTF font loaded");
+        }
+        return;
+    }
     unsigned int fontSize = calculateFitFontSize(limit_w, limit_h, Layout::Horizontal, text);
+    if (fontSize == 0) {
+        return;
+    }
     drawString(text, x, y, fontSize, align, -1, -1, false);
 }
 
@@ -308,11 +334,21 @@ void ScreenManager::setLegacyTextFont(uint8_t font) {
     m_tft.setTextFont(font);
 }
 
+static constexpr size_t kMaxLegacyStringLen = 128;
+
 void ScreenManager::drawLegacyString(const String &string, int32_t x, int32_t y) {
+    if (string.length() > kMaxLegacyStringLen) {
+        m_tft.drawString(string.substring(0, kMaxLegacyStringLen), x, y);
+        return;
+    }
     m_tft.drawString(string, x, y);
 }
 
 void ScreenManager::drawLegacyString(const String &string, int32_t x, int32_t y, uint8_t font) {
+    if (string.length() > kMaxLegacyStringLen) {
+        m_tft.drawString(string.substring(0, kMaxLegacyStringLen), x, y, font);
+        return;
+    }
     m_tft.drawString(string, x, y, font);
 }
 
@@ -329,13 +365,13 @@ int16_t ScreenManager::height() {
 }
 
 void ScreenManager::setTextColor(uint16_t c) {
-    m_tft.setTextColor(c);
+    m_tft.setTextColor(dim(c));
 }
 void ScreenManager::setTextColor(uint16_t c, uint16_t b) {
-    m_tft.setTextColor(c, b);
+    m_tft.setTextColor(dim(c), dim(b));
 }
 void ScreenManager::setTextColor(uint16_t c, uint16_t b, bool bgfill) {
-    m_tft.setTextColor(c, b, bgfill);
+    m_tft.setTextColor(dim(c), dim(b), bgfill);
 }
 
 uint16_t ScreenManager::color565(uint8_t r, uint8_t g, uint8_t b) {

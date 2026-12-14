@@ -5,9 +5,24 @@
 # You do NOT need to run it manually
 ###########################################################################################################
 
+import os
+import subprocess
+import sys
+
 Import("env")
 
 def before_upload(source, target, env):
-    env.Execute("pio run --target uploadfs")
+    if os.environ.get("SKIP_UPLOADFS", "").lower() in ("1", "true", "yes"):
+        print("Skipping LittleFS upload (SKIP_UPLOADFS is set).")
+        return
+    cmd = [sys.executable, "-m", "platformio", "run", "--target", "uploadfs"]
+    pioenv = env.get("PIOENV")
+    if pioenv:
+        cmd.extend(["-e", pioenv])
+    upload_port = env.get("UPLOAD_PORT")
+    if upload_port:
+        cmd.extend(["--upload-port", upload_port])
+    print("Running LittleFS upload:", " ".join(cmd))
+    subprocess.run(cmd, check=False)
 
 env.AddPreAction("upload", before_upload)

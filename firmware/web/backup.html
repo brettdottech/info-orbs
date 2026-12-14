@@ -1,0 +1,313 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>InfoOrbs Config Backup &amp; Profiles</title>
+  <link rel="stylesheet" href="common.css">
+  <style>
+    input[type=file] {
+      width: 100%;
+      color: #c9d1d9;
+      background: #0b0f14;
+      border: 1px dashed #384352;
+      border-radius: 8px;
+      padding: 12px;
+      margin: 6px 0 12px;
+      cursor: pointer;
+    }
+    .prof-add { display: flex; gap: 8px; margin: 10px 0 12px; }
+    .prof-add input {
+      flex: 1;
+      min-width: 0;
+      background: #14171c;
+      color: #eee;
+      border: 1px solid #353d47;
+      border-radius: 6px;
+      padding: 9px 10px;
+      font-size: 14px;
+    }
+    .prof-add input:focus { outline: none; border-color: #1fa3ec; }
+    .prof-add button { width: auto; flex: 0 0 auto; padding: 9px 16px; margin: 0; }
+    .prof-list { display: flex; flex-direction: column; gap: 8px; margin-top: 6px; }
+    .prof-row {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      padding: 9px 10px;
+      background: #14171c;
+      border: 1px solid #262c34;
+      border-radius: 8px;
+      flex-wrap: wrap;
+    }
+    .prof-row.active { border-color: rgba(46, 204, 113, 0.5); }
+    .prof-info { flex: 1; min-width: 120px; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+    .prof-name { font-weight: 600; color: #eef3f8; font-size: 14px; }
+    .prof-badge {
+      font-size: 11px;
+      font-weight: 600;
+      padding: 2px 7px;
+      border-radius: 999px;
+      background: rgba(46, 204, 113, 0.16);
+      color: #7ee2a8;
+      border: 1px solid rgba(46, 204, 113, 0.4);
+    }
+    .prof-size { font-size: 11px; color: #7f8c9a; font-family: monospace; }
+    .prof-actions { display: flex; gap: 6px; align-items: center; }
+    .prof-actions button, .prof-actions a.pbtn {
+      width: auto;
+      padding: 6px 10px;
+      font-size: 12px;
+      margin: 0;
+      border-radius: 6px;
+      text-decoration: none;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      line-height: 1.2;
+      cursor: pointer;
+    }
+    .pbtn-sec { background: #222933; color: #cfd8e3; border: 1px solid #35404f; }
+    .pbtn-sec:hover { border-color: #1fa3ec; color: #fff; }
+    .pbtn-del { background: #3b1c1c !important; color: #ff8a8a !important; border: 1px solid #6b2b2b; padding: 6px 9px !important; }
+    .pbtn-del:hover { background: #5a2222 !important; }
+    .prof-empty { color: #8c9aa8; font-size: 13px; padding: 6px 0; }
+    .prof-note { color: #8c9aa8; font-size: 12px; margin: 10px 0 0; }
+    #profMsg, #msg { margin-top: 10px; font-size: 13px; min-height: 18px; }
+  </style>
+</head>
+<body>
+  <h2>Config Profiles &amp; Backup</h2>
+
+  <div class="card">
+    <h3>Config Profiles (LittleFS)</h3>
+    <p>Save named snapshots of your current setup (e.g., <em>Workday</em>, <em>Weekend</em>, <em>Minimal</em>) and switch between them in one tap.</p>
+    <div class="prof-add">
+      <input id="profName" type="text" maxlength="24" placeholder="Profile name (e.g. Workday)" autocomplete="off" onkeydown="if(event.key==='Enter')saveProfile()">
+      <button type="button" onclick="saveProfile()">Save Profile</button>
+    </div>
+    <div id="profList" class="prof-list"><div class="prof-empty">Loading profiles...</div></div>
+    <div id="profMsg"></div>
+    <p class="prof-note">Profiles include all widget &amp; device settings except WiFi and WebPortal Auth credentials.</p>
+  </div>
+
+  <div class="card">
+    <h3>Export Settings</h3>
+    <p>Download all saved widget and device settings as a JSON file (WiFi credentials are not included).</p>
+    <a class="btn" href="/backup/export">Download Backup (.json)</a>
+  </div>
+
+  <div class="card">
+    <h3>Restore Settings</h3>
+    <p>Select a previously exported JSON backup file. The device will restart automatically to apply restored settings.</p>
+    <input id="file" type="file" accept=".json,application/json">
+    <button onclick="restoreBackup()">Restore Backup</button>
+    <div id="msg"></div>
+  </div>
+
+  <script>
+    let savedProfiles = [];
+    let activeProfile = '';
+
+    function setProfMsg(text, color) {
+      const el = document.getElementById('profMsg');
+      el.style.color = color || '#cfd8e3';
+      el.textContent = text;
+    }
+
+    function escapeHtml(s) {
+      return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+    }
+
+    function renderProfiles() {
+      const list = document.getElementById('profList');
+      if (!savedProfiles.length) {
+        list.innerHTML = '<div class="prof-empty">No saved profiles yet. Enter a name above to snapshot your current settings.</div>';
+        return;
+      }
+      list.innerHTML = '';
+      savedProfiles.forEach(p => {
+        const isAct = activeProfile && p.name === activeProfile;
+        const row = document.createElement('div');
+        row.className = 'prof-row' + (isAct ? ' active' : '');
+
+        const info = document.createElement('div');
+        info.className = 'prof-info';
+        info.innerHTML =
+          '<span class="prof-name">' + escapeHtml(p.name) + '</span>' +
+          (isAct ? '<span class="prof-badge">Active</span>' : '') +
+          '<span class="prof-size">' + p.size + ' B</span>';
+
+        const acts = document.createElement('div');
+        acts.className = 'prof-actions';
+
+        const loadBtn = document.createElement('button');
+        loadBtn.type = 'button';
+        loadBtn.textContent = 'Load';
+        loadBtn.title = 'Switch to ' + p.name + ' (restarts device)';
+        loadBtn.onclick = () => loadProfile(p.name);
+
+        const updBtn = document.createElement('button');
+        updBtn.type = 'button';
+        updBtn.className = 'pbtn-sec';
+        updBtn.textContent = 'Overwrite';
+        updBtn.title = 'Overwrite ' + p.name + ' with current settings';
+        updBtn.onclick = () => overwriteProfile(p.name);
+
+        const dlLink = document.createElement('a');
+        dlLink.className = 'pbtn pbtn-sec';
+        dlLink.href = '/profiles/download?name=' + encodeURIComponent(p.name);
+        dlLink.textContent = 'Download';
+
+        const delBtn = document.createElement('button');
+        delBtn.type = 'button';
+        delBtn.className = 'pbtn-del';
+        delBtn.title = 'Delete ' + p.name;
+        delBtn.innerHTML = '&times;';
+        delBtn.onclick = () => deleteProfile(p.name);
+
+        acts.appendChild(loadBtn);
+        acts.appendChild(updBtn);
+        acts.appendChild(dlLink);
+        acts.appendChild(delBtn);
+
+        row.appendChild(info);
+        row.appendChild(acts);
+        list.appendChild(row);
+      });
+    }
+
+    async function fetchProfiles() {
+      try {
+        const r = await fetch('/profiles');
+        const d = await r.json();
+        savedProfiles = Array.isArray(d.profiles) ? d.profiles : [];
+        activeProfile = d.active || '';
+        renderProfiles();
+      } catch (e) {
+        setProfMsg('Failed to load profiles: ' + e.message, '#f66');
+      }
+    }
+
+    async function saveProfile(explicitName) {
+      const inp = document.getElementById('profName');
+      const name = (explicitName !== undefined ? explicitName : inp.value).trim();
+      if (!name) {
+        setProfMsg('Please enter a profile name.', '#ffb74d');
+        inp.focus();
+        return;
+      }
+      if (explicitName === undefined && savedProfiles.some(p => p.name.toLowerCase() === name.toLowerCase())) {
+        if (!confirm('Profile "' + name + '" already exists. Overwrite it with current settings?')) return;
+      }
+      setProfMsg('Saving "' + name + '"...', '#cfd8e3');
+      try {
+        const r = await fetch('/profiles/save?name=' + encodeURIComponent(name), {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' }
+        });
+        const d = await r.json();
+        if (r.ok && d.ok) {
+          if (explicitName === undefined) inp.value = '';
+          setProfMsg('Saved profile "' + d.name + '" (' + d.size + ' B).', '#7ee2a8');
+          fetchProfiles();
+        } else {
+          setProfMsg('Error: ' + (d.error || r.statusText), '#f66');
+        }
+      } catch (e) {
+        setProfMsg('Save failed: ' + e.message, '#f66');
+      }
+    }
+
+    function overwriteProfile(name) {
+      if (!confirm('Overwrite profile "' + name + '" with your current device settings?')) return;
+      saveProfile(name);
+    }
+
+    async function loadProfile(name) {
+      if (!confirm('Switch to profile "' + name + '"? The device will restart to apply it.')) return;
+      setProfMsg('Switching to "' + name + '"...', '#cfd8e3');
+      try {
+        const r = await fetch('/profiles/load?name=' + encodeURIComponent(name), {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' }
+        });
+        const d = await r.json();
+        if (r.ok && d.ok) {
+          setProfMsg('Applied "' + d.name + '" (' + d.applied + ' settings). Device restarting, waiting to reconnect...', '#7ee2a8');
+          const poll = () => {
+            fetch('/profiles', { cache: 'no-store' })
+              .then(res => {
+                if (res.ok) {
+                  fetchProfiles();
+                  setProfMsg('Switched to profile "' + d.name + '".', '#7ee2a8');
+                } else {
+                  setTimeout(poll, 1500);
+                }
+              })
+              .catch(() => setTimeout(poll, 1500));
+          };
+          setTimeout(poll, 2500);
+        } else {
+          setProfMsg('Error: ' + (d.error || r.statusText), '#f66');
+        }
+      } catch (e) {
+        setProfMsg('Load failed: ' + e.message, '#f66');
+      }
+    }
+
+    async function deleteProfile(name) {
+      if (!confirm('Delete saved profile "' + name + '"?')) return;
+      setProfMsg('Deleting "' + name + '"...', '#cfd8e3');
+      try {
+        const r = await fetch('/profiles/delete?name=' + encodeURIComponent(name), {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' }
+        });
+        const d = await r.json();
+        if (r.ok && d.ok) {
+          setProfMsg('Deleted profile "' + name + '".', '#cfd8e3');
+          fetchProfiles();
+        } else {
+          setProfMsg('Error: ' + (d.error || r.statusText), '#f66');
+        }
+      } catch (e) {
+        setProfMsg('Delete failed: ' + e.message, '#f66');
+      }
+    }
+
+    async function restoreBackup() {
+      const input = document.getElementById('file');
+      const msg = document.getElementById('msg');
+      if (!input.files || !input.files.length) {
+        msg.style.color = '#f66';
+        msg.textContent = 'Please choose a JSON file first.';
+        return;
+      }
+      try {
+        msg.style.color = '#eee';
+        msg.textContent = 'Uploading and restoring...';
+        const text = await input.files[0].text();
+        const res = await fetch('/backup/import', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: text
+        });
+        const data = await res.json();
+        if (res.ok && data.ok) {
+          msg.style.color = '#6f6';
+          msg.textContent = 'Restored ' + data.applied + ' settings. Device is restarting...';
+        } else {
+          msg.style.color = '#f66';
+          msg.textContent = 'Error: ' + (data.error || res.statusText);
+        }
+      } catch (e) {
+        msg.style.color = '#f66';
+        msg.textContent = 'Restore failed: ' + e;
+      }
+    }
+
+    fetchProfiles();
+  </script>
+</body>
+</html>

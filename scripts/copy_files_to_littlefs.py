@@ -128,6 +128,40 @@ def clear_directory(directory):
         print(f"The path {directory} does not exist or is not a directory.")
 
 
+def parse_macro_value(value):
+    if value is None:
+        return None
+    value = value.strip()
+    try:
+        return int(value)
+    except ValueError:
+        try:
+            return float(value)
+        except ValueError:
+            return value
+
+
+def extract_cpp_defines(build_flags):
+    cpp_defines = {}
+    i = 0
+    while i < len(build_flags):
+        flag = build_flags[i].strip()
+        define_expr = None
+        if flag == "-D" and i + 1 < len(build_flags):
+            define_expr = build_flags[i + 1].strip()
+            i += 1
+        elif flag.startswith("-D"):
+            define_expr = flag[2:].strip()
+        if define_expr:
+            if "=" in define_expr:
+                name, val = define_expr.split("=", 1)
+                cpp_defines[name.strip()] = parse_macro_value(val)
+            else:
+                cpp_defines[define_expr] = None
+        i += 1
+    return cpp_defines
+
+
 def action():
     # Clear LittleFS directory first
     if clear_out_dir:
@@ -135,8 +169,7 @@ def action():
         clear_directory(out_dir)
     # Extract -D flags from BUILD_FLAGS
     build_flags = env.get("BUILD_FLAGS", [])
-    cpp_defines = {flag[2:].split("=")[0].strip(): flag[2:].split("=")[1].strip() if "=" in flag else None for flag in
-                   build_flags if flag.startswith("-D")}
+    cpp_defines = extract_cpp_defines(build_flags)
 
     # Extract macros from config.system.h
     header_macros = extract_macros_with_values(config_system_header_path)

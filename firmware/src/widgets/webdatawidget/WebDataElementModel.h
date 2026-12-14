@@ -21,6 +21,11 @@ enum WebDataElementModelTypes {
 
 class WebDataElementModel {
 public:
+    WebDataElementModel() = default;
+    ~WebDataElementModel();
+    WebDataElementModel(const WebDataElementModel &) = delete;
+    WebDataElementModel &operator=(const WebDataElementModel &) = delete;
+
     void setType(const String &type);
     WebDataElementModelTypes getType();
 

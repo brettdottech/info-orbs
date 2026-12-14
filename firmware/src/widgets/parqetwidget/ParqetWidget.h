@@ -7,6 +7,7 @@
 #include "Utils.h"
 #include "Widget.h"
 #include "config_helper.h"
+#include <ArduinoLog.h>
 
 #ifdef PARQET_DEBUG
     #define PARQET_DEBUG_PRINT(...) PARQET_DEBUG_PRINT_IMPL(__VA_ARGS__, false)
@@ -15,7 +16,7 @@
             char buffer[128];                                     \
             snprintf(buffer, sizeof(buffer), msg, ##__VA_ARGS__); \
             if (buffer[0] != '\0') {                              \
-                Serial.println(buffer);                           \
+                Log.traceln("%s", buffer);                        \
             }                                                     \
         } while (0)
     #define PARQET_DEBUG_PRINT_MEM(...) PARQET_DEBUG_PRINT_MEM_IMPL(__VA_ARGS__, false)
@@ -49,21 +50,20 @@ public:
     void setup() override;
     void update(bool force = false) override;
     void draw(bool force = false) override;
-    void buttonPressed(uint8_t buttonId, ButtonState state) override;
     String getName() override;
 
 private:
     String getTimeframe();
     String getPerfMeasure();
     String getPerfChartMeasure();
-    void updatePortfolio();
+    bool updatePortfolio(bool highPriority = false);
     void processResponse(int httpCode, const String &response);
     void displayStock(int8_t displayIndex, ParqetHoldingDataModel &stock, uint32_t backgroundColor, uint32_t textColor);
-    ParqetDataModel getPortfolio();
+    ParqetDataModel &getPortfolio();
     void clearScreen(int8_t displayIndex, int32_t background);
     void displayClock(int8_t displayIndex, uint32_t background, uint32_t color, String extra, uint32_t extraColor);
 
-    GlobalTime *m_time;
+    GlobalTime *m_time = nullptr;
 
     unsigned long m_cycleDelay = 30 * 1000; // cycle through pages (for more than 4/5 stocks) every 30 seconds
     unsigned long m_cycleDelayPrev = 0;

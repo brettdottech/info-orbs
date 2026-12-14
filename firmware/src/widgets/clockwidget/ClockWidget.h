@@ -13,6 +13,9 @@
 #ifndef USE_CLOCK_CUSTOM
     #define USE_CLOCK_CUSTOM 0 // no custom clocks by default
 #endif
+#if USE_CLOCK_CUSTOM > 10
+    #error "USE_CLOCK_CUSTOM cannot exceed 10"
+#endif
 
 #ifndef CLOCK_FONT
     #define CLOCK_FONT DSEG7
@@ -64,19 +67,20 @@ struct DigitOffset {
 enum class ClockType {
     NORMAL = 0,
     NIXIE = 1,
-    CUSTOM0 = 2,
-    CUSTOM1 = 3,
-    CUSTOM2 = 4,
-    CUSTOM3 = 5,
-    CUSTOM4 = 6,
-    CUSTOM5 = 7,
-    CUSTOM6 = 8,
-    CUSTOM7 = 9,
-    CUSTOM8 = 10,
-    CUSTOM9 = 11
+    ANALOG_DIAL = 2,
+    CUSTOM0 = 3,
+    CUSTOM1 = 4,
+    CUSTOM2 = 5,
+    CUSTOM3 = 6,
+    CUSTOM4 = 7,
+    CUSTOM5 = 8,
+    CUSTOM6 = 9,
+    CUSTOM7 = 10,
+    CUSTOM8 = 11,
+    CUSTOM9 = 12
 };
 
-#define CLOCK_TYPE_NUM 12
+#define CLOCK_TYPE_NUM 13
 
 class ClockWidget : public Widget {
 public:
@@ -85,12 +89,15 @@ public:
     void setup() override;
     void update(bool force = false) override;
     void draw(bool force = false) override;
-    void buttonPressed(uint8_t buttonId, ButtonState state) override;
     String getName() override;
 
 private:
+    // The middle orb exclusively owns the colon, seconds tick, and AM/PM indicator.
+    static constexpr int SCREEN_MIDDLE = 2;
+
     void addConfigToManager();
     void changeFormat();
+    void displayColon();
     void displayDigit(int displayIndex, const String &lastDigit, const String &digit, uint32_t color, bool shadowing);
     void displayDigit(int displayIndex, const String &lastDigit, const String &digit, uint32_t color);
     void displaySeconds(int displayIndex, int seconds, int color);
@@ -103,6 +110,8 @@ private:
     void changeClockType();
     bool isValidClockType(int clockType);
     bool isCustomClock(int clockType);
+    void drawAnalogClock(bool force);
+    void drawAnalogFaceTicks();
 
     int m_type = (int) DEFAULT_CLOCK;
 
@@ -118,27 +127,44 @@ private:
     int m_customOverrideColor[10]{0, 0, 0, 0, 0, 0, 0, 0, 0, 0};
     bool m_customEnabled[10]{false, false, false, false, false, false, false, false, false, false};
 
-    time_t m_unixEpoch;
-    int m_timeZoneOffset;
-
+// Sample the cached global time and redraw at 10Hz so seconds are never skipped
+// and the NORMAL clock colon blinks smoothly at 500ms.
 #ifndef CLOCK_UPDATE_DELAY
-    #define CLOCK_UPDATE_DELAY TimeFrequency::OneSecond
+    #define CLOCK_UPDATE_DELAY TimeFrequency::OneHundredMilliseconds
 #endif
 
 #ifndef CLOCK_DRAW_DELAY
-    #define CLOCK_DRAW_DELAY TimeFrequency::OneSecond
+    #define CLOCK_DRAW_DELAY TimeFrequency::OneHundredMilliseconds
 #endif
 
     WidgetTimer &m_drawTimer;
     WidgetTimer &m_updateTimer;
 
-    int m_minuteSingle;
-    int m_hourSingle;
-    int m_secondSingle;
+    // Colon blink (NORMAL clock): 500ms on / 500ms off driven by millis()
+    unsigned long m_colonBlinkInterval = 500;
+    unsigned long m_colonBlinkPrev = 0;
+    bool m_colonVisible = true;
+
+    int m_minuteSingle{0};
+    int m_hourSingle{0};
+    int m_secondSingle{0};
 
     int m_lastMinuteSingle{-1};
     int m_lastHourSingle{-1};
     int m_lastSecondSingle{-1};
+
+    // Analog clock incremental hand state
+    int16_t m_analogPrevHx = 120;
+    int16_t m_analogPrevHy = 120;
+    int16_t m_analogPrevMx = 120;
+    int16_t m_analogPrevMy = 120;
+    int16_t m_analogPrevSx = 120;
+    int16_t m_analogPrevSy = 120;
+    int16_t m_analogPrevSbx = 120;
+    int16_t m_analogPrevSby = 120;
+    bool m_analogHasHands = false;
+    int m_analogLastDay = -1;
+    int m_analogLastMin = -1;
 
     // Digits
     String m_display1Digit;

@@ -3,6 +3,7 @@
 #include "GlobalTime.h"
 #include "TaskFactory.h"
 #include "config_helper.h"
+#include <HTTPClient.h>
 #include <unordered_map>
 
 OpenWeatherMapFeed::OpenWeatherMapFeed(const String &apiKey, int units)
@@ -15,7 +16,7 @@ void OpenWeatherMapFeed::setupConfig(ConfigManager &config) {
     config.addConfigString("WeatherWidget", "openWeatherName", &m_name, 15, t_openWeatherName);
 }
 
-bool OpenWeatherMapFeed::getWeatherData(WeatherDataModel &model) {
+bool OpenWeatherMapFeed::getWeatherData(WeatherDataModel &model, bool highPriority) {
     String weatherUnits = m_weatherUnits == 0 ? "metric" : "imperial";
     String lang = I18n::getLanguageString();
     if (lang != "en" && lang != "de" && lang != "fr") {
@@ -23,7 +24,7 @@ bool OpenWeatherMapFeed::getWeatherData(WeatherDataModel &model) {
     }
 
     String httpRequestAddress = String(WEATHER_OPENWEATHERMAP_API_URL) + "?lat=" + m_lat_id.c_str() + "&lon=" + m_long_id.c_str() +
-                                +"&appid=" + apiKey + "&units=" + weatherUnits + "&exclude=minutely,hourly,alerts&lang=" + lang +
+                                "&appid=" + apiKey + "&units=" + weatherUnits + "&exclude=minutely,hourly,alerts&lang=" + lang +
                                 "&cnt=3";
 
     auto task = TaskFactory::createHttpGetTask(
@@ -34,7 +35,7 @@ bool OpenWeatherMapFeed::getWeatherData(WeatherDataModel &model) {
         return false;
     }
 
-    bool success = TaskManager::getInstance()->addTask(std::move(task));
+    bool success = TaskManager::getInstance()->addTask(std::move(task), highPriority);
     if (!success) {
         Log.errorln("Failed to add weather task");
     }
@@ -42,11 +43,15 @@ bool OpenWeatherMapFeed::getWeatherData(WeatherDataModel &model) {
     return success;
 }
 void OpenWeatherMapFeed::preProcessResponse(int httpCode, String &response) {
-    if (httpCode > 0) {
+    if (httpCode == HTTP_CODE_OK) {
 
         JsonDocument filter;
         filter["current"]["dt"] = true;
         filter["current"]["temp"] = true;
+        filter["current"]["sunrise"] = true;
+        filter["current"]["sunset"] = true;
+        filter["current"]["wind_speed"] = true;
+        filter["current"]["wind_deg"] = true;
         filter["current"]["weather"][0]["description"] = true;
         filter["current"]["weather"][0]["icon"] = true;
 
@@ -54,6 +59,9 @@ void OpenWeatherMapFeed::preProcessResponse(int httpCode, String &response) {
         filter["daily"][0]["summary"] = true;
         filter["daily"][0]["temp"]["min"] = true;
         filter["daily"][0]["temp"]["max"] = true;
+        filter["daily"][0]["pop"] = true;
+        filter["daily"][0]["wind_speed"] = true;
+        filter["daily"][0]["wind_deg"] = true;
         filter["daily"][0]["weather"][0]["main"] = true;
         filter["daily"][0]["weather"][0]["description"] = true;
         filter["daily"][0]["weather"][0]["icon"] = true;
@@ -71,7 +79,7 @@ void OpenWeatherMapFeed::preProcessResponse(int httpCode, String &response) {
 }
 
 void OpenWeatherMapFeed::processResponse(int httpCode, const String &response, WeatherDataModel &model) {
-    if (httpCode > 0) {
+    if (httpCode == HTTP_CODE_OK) {
         JsonDocument doc;
         DeserializationError error = deserializeJson(doc, response);
 
@@ -80,17 +88,44 @@ void OpenWeatherMapFeed::processResponse(int httpCode, const String &response, W
             model.setCityName(m_name.c_str());
 
             model.setCurrentTemperature(doc["current"]["temp"].as<float>());
-            model.setCurrentText(doc["daily"][0]["summary"].as<String>());
-            model.setCurrentIcon(translateIcon(doc["current"]["weather"][0]["icon"]));
+            if (doc["daily"][0]["summary"].is<const char *>()) {
+                model.setCurrentText(doc["daily"][0]["summary"].as<String>());
+            }
+            const char *curIcon = doc["current"]["weather"][0]["icon"] | "";
+            model.setCurrentIcon(translateIcon(curIcon));
 
             model.setTodayHigh(doc["daily"][0]["temp"]["max"].as<float>());
             model.setTodayLow(doc["daily"][0]["temp"]["min"].as<float>());
+            if (!doc["current"]["sunrise"].isNull() && !doc["current"]["sunset"].isNull()) {
+                model.setSunrise(static_cast<time_t>(doc["current"]["sunrise"].as<long>()));
+                model.setSunset(static_cast<time_t>(doc["current"]["sunset"].as<long>()));
+            }
+            if (!doc["current"]["wind_speed"].isNull() && !doc["current"]["wind_deg"].isNull()) {
+                float spd = doc["current"]["wind_speed"].as<float>();
+                if (m_weatherUnits == 0) {
+                    spd *= 3.6f; // OWM metric wind_speed is m/s -> km/h
+                }
+                model.setWindSpeed(spd);
+                model.setWindDeg(doc["current"]["wind_deg"].as<float>());
+            }
 
             Log.traceln("Weather data: %s", response.c_str());
             for (int i = 1; i < 4; i++) {
-                model.setDayIcon(i - 1, translateIcon(doc["daily"][i]["weather"]["icon"]));
+                const char *dayIcon = doc["daily"][i]["weather"][0]["icon"] | "";
+                model.setDayIcon(i - 1, translateIcon(dayIcon));
                 model.setDayHigh(i - 1, doc["daily"][i]["temp"]["max"].as<float>());
                 model.setDayLow(i - 1, doc["daily"][i]["temp"]["min"].as<float>());
+                if (!doc["daily"][i]["pop"].isNull()) {
+                    model.setDayPrecip(i - 1, doc["daily"][i]["pop"].as<float>() * 100.0f);
+                }
+                if (!doc["daily"][i]["wind_speed"].isNull()) {
+                    float wSpd = doc["daily"][i]["wind_speed"].as<float>();
+                    if (m_weatherUnits == 0) {
+                        wSpd *= 3.6f; // OWM metric wind_speed is m/s -> km/h
+                    }
+                    float wDeg = !doc["daily"][i]["wind_deg"].isNull() ? doc["daily"][i]["wind_deg"].as<float>() : NaN;
+                    model.setDayWind(i - 1, wSpd, wDeg);
+                }
             }
 
         } else {
@@ -98,7 +133,7 @@ void OpenWeatherMapFeed::processResponse(int httpCode, const String &response, W
             Log.errorln("Deserialization failed: %s", error.c_str());
         }
     } else {
-        Log.errorln("HTTP request failed, error code: %d\n", httpCode);
+        Log.errorln("HTTP request failed, error code: %d", httpCode);
     }
 }
 String OpenWeatherMapFeed::translateIcon(const std::string &icon) {

@@ -11,9 +11,9 @@ public:
     bool isChanged();
     void setChangedStatus(bool changed);
 
-    virtual void parseData(const JsonObject &doc, int32_t defaultColor, int32_t defaultBackground);
+    virtual void parseData(const JsonObject &doc, int32_t defaultColor, int32_t defaultBackground) = 0;
 
-    virtual void draw(ScreenManager &manager);
+    virtual void draw(ScreenManager &manager) = 0;
 
 protected:
     bool m_changed = false;

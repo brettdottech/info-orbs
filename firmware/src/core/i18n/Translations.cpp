@@ -20,18 +20,6 @@ constexpr Translation t_infoOrbs = {
     "InfoOrbs" // FR
 };
 
-constexpr Translation t_by = {
-    "by", // EN
-    "von", // DE
-    "par" // FR
-};
-
-constexpr Translation t_brettTech = {
-    "brett.tech", // EN
-    "brett.tech", // DE
-    "brett.tech" // FR
-};
-
 constexpr Translation t_version = {
     "Version", // EN
     "Version", // DE
@@ -74,16 +62,94 @@ constexpr Translation t_language = {
     "Langue" // FR
 };
 
+constexpr Translation t_widgetAutoCycle = {
+    "Auto-cycle widgets", // EN
+    "Widgets automatisch wechseln", // DE
+    "Rotation automatique des widgets" // FR
+};
+
 constexpr Translation t_widgetCycleDelay = {
-    "Automatically cycle widgets every X seconds, set to 0 to disable", // EN
-    "Wechseln Sie die Widgets automatisch alle X Sekunden, auf 0 setzen, um zu deaktivieren", // DE
-    "Faites défiler les widgets automatiquement toutes les X secondes, définissez sur 0 pour désactiver" // FR
+    "Widget display duration (seconds)", // EN
+    "Anzeigedauer pro Widget (Sekunden)", // DE
+    "Durée d'affichage par widget (secondes)" // FR
 };
 
 constexpr Translation t_ntpServer = {
     "NTP server", // EN
     "NTP-Server", // DE
     "Serveur NTP" // FR
+};
+
+constexpr Translation t_deviceHostname = {
+    "Hostname", // EN
+    "Hostname", // DE
+    "Nom d'hôte" // FR
+};
+
+constexpr Translation t_rebootHistory = {
+    "Record Reboot & Crash History", // EN
+    "Neustart- & Absturzverlauf aufzeichnen", // DE
+    "Enregistrer l'historique des redémarrages" // FR
+};
+
+constexpr Translation t_portalAuth = {
+    "Require WebPortal Password", // EN
+    "WebPortal-Passwort erforderlich", // DE
+    "Exiger un mot de passe WebPortal" // FR
+};
+
+constexpr Translation t_portalUser = {
+    "WebPortal Username", // EN
+    "WebPortal-Benutzername", // DE
+    "Nom d'utilisateur WebPortal" // FR
+};
+
+constexpr Translation t_portalPass = {
+    "WebPortal Password", // EN
+    "WebPortal-Passwort", // DE
+    "Mot de passe WebPortal" // FR
+};
+
+constexpr Translation t_portalApiKey = {
+    "Automation API Key (X-API-Key header)", // EN
+    "Automatisierungs-API-Schlüssel (X-API-Key)", // DE
+    "Clé API d'automatisation (en-tête X-API-Key)" // FR
+};
+
+constexpr Translation t_bootMode = {
+    "Boot Screen Mode", // EN
+    "Startbildschirm-Modus", // DE
+    "Mode d'écran de démarrage" // FR
+};
+
+constexpr TranslationMulti<2> t_bootModes = {
+    {
+        "Default", // EN
+        "Standard", // DE
+        "Par défaut" // FR
+    },
+    {
+        "Custom (per-orb text / images)", // EN
+        "Benutzerdefiniert (Text / Bilder pro Orb)", // DE
+        "Personnalisé (texte / images par orbe)" // FR
+    }};
+
+constexpr Translation t_bootDuration = {
+    "Minimum Display Duration [0-30 seconds]", // EN
+    "Mindestanzeigedauer [0-30 Sekunden]", // DE
+    "Durée minimale d'affichage [0-30 secondes]" // FR
+};
+
+constexpr Translation t_bootShowStatus = {
+    "Show WiFi & loading status on Orbs 4–5", // EN
+    "WLAN- & Ladestatus auf Orbs 4–5 anzeigen", // DE
+    "Afficher l'état WiFi et chargement sur les orbes 4–5" // FR
+};
+
+constexpr Translation t_welcomeText = {
+    "Per-Orb Welcome Text", // EN
+    "Begrüßungstext pro Orb", // DE
+    "Texte d'accueil par orbe" // FR
 };
 
 constexpr Translation t_orbRotation = {
@@ -118,6 +184,40 @@ constexpr Translation t_nightmode = {
     "Enable Nighttime mode", // EN
     "Nachtmodus aktivieren", // DE
     "Activer le mode nuit" // FR
+};
+
+constexpr Translation t_nightPauseCycle = {
+    "Pause Widget Cycle in Night Mode", // EN
+    "Widget-Wechsel im Nachtmodus pausieren", // DE
+    "Mettre en pause le cycle en mode nuit" // FR
+};
+
+constexpr Translation t_nightSchedule = {
+    "Night Mode Schedule", // EN
+    "Nachtmodus-Zeitplan", // DE
+    "Horaire du mode nuit" // FR
+};
+
+constexpr TranslationMulti<2> t_nightSchedules = {
+    {"Fixed Hours", "Feste Uhrzeiten", "Heures fixes"},
+    {"Sunrise / Sunset", "Sonnenauf-/untergang", "Lever / Coucher du soleil"}};
+
+constexpr Translation t_nightSunOffset = {
+    "Sun Offset [min, -120..120]", // EN
+    "Sonnen-Versatz [Min, -120..120]", // DE
+    "Décalage solaire [min, -120..120]" // FR
+};
+
+constexpr Translation t_nightLat = {
+    "Latitude (offline sun)", // EN
+    "Breitengrad (Offline-Sonne)", // DE
+    "Latitude (soleil hors ligne)" // FR
+};
+
+constexpr Translation t_nightLon = {
+    "Longitude (offline sun)", // EN
+    "Längengrad (Offline-Sonne)", // DE
+    "Longitude (soleil hors ligne)" // FR
 };
 
 constexpr Translation t_tftBrightness = {
@@ -296,4 +396,22 @@ constexpr Translation t_dayMonthFormat = {
     "%d %B", // EN
     "%d. %B", // DE
     "%d %B", // FR
+};
+
+constexpr Translation t_startupWidget = {
+    "Startup widget", // EN
+    "Start-Widget", // DE
+    "Widget au demarrage", // FR
+};
+
+constexpr Translation t_nightWidget = {
+    "Night mode widget", // EN
+    "Nachtmodus-Widget", // DE
+    "Widget mode nuit", // FR
+};
+
+constexpr Translation t_nightWidgetNone = {
+    "None (keep current)", // EN
+    "Keines (aktuelles behalten)", // DE
+    "Aucun (garder actuel)", // FR
 };

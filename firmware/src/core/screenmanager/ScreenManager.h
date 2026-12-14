@@ -37,6 +37,7 @@ public:
 
     // Set TTF parameters for next drawString()
     void setFont(TTF_Font font);
+    TTF_Font getFont() const { return m_curFont; }
     void setFontColor(uint32_t color);
     void setFontColor(uint32_t color, uint32_t background);
     void setBackgroundColor(uint32_t color);
@@ -84,7 +85,7 @@ public:
     JRESULT drawJpg(int32_t x, int32_t y, const uint8_t jpeg_data[], uint32_t data_size, uint8_t scale = 1, uint32_t imageColor = 0);
     JRESULT drawFsJpg(int32_t x, int32_t y, const char *filename, uint8_t scale = 1, uint32_t imageColor = 0);
 
-    // Additional functions used by MatrixWidget
+    // Additional functions used by AmbientWidget (Matrix Rain)
     int16_t width();
     int16_t height();
     void setTextColor(uint16_t c);
@@ -105,6 +106,7 @@ private:
     TTF_Font m_curFont = TTF_Font::NONE;
     uint8_t m_brightness = TFT_BRIGHTNESS;
     uint32_t m_imageColor = 0;
+    bool m_rotateDisplays = (ORB_ROTATION == 1 || ORB_ROTATION == 2);
 
     TFT_eSPI &getDisplay();
     OpenFontRender &getRender();

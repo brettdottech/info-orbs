@@ -30,7 +30,8 @@ public:
     static ConfigManager *getInstance();
 
     void setupWebPortal();
-    void saveAllConfigs();
+    bool saveAllConfigs();
+    void setLiveUpdatable(const char *section, const char *varName);
 
     // Add a string configuration variable
     void addConfigString(const char *section, const char *varName, std::string *var, size_t length, const char *description, bool advanced = false);
@@ -90,14 +91,23 @@ public:
     // Check if a restart is required
     bool requiresRestart() const { return m_requiresRestart; }
 
+    // Backup / restore all registered settings as JSON
+    String exportJson(bool excludeAuth = false) const;
+    bool importJson(const String &json, int &appliedCount, String &errorMsg, bool excludeAuth = false);
+
+    // Direct NVS string helper for lightweight metadata (e.g., active profile name)
+    void putConfigString(const char *varName, const std::string &value);
+
 private:
     struct Parameter {
         WiFiManagerParameter *parameter;
-        const ParamType type;
+        ParamType type;
         const char *section;
         const char *variableName;
-        const bool advanced;
-        std::function<void()> saveCallback;
+        bool advanced;
+        void *valuePtr;
+        bool requiresRestart;
+        std::function<bool()> saveCallback;
     };
 
     static ConfigManager *s_instance;
@@ -105,11 +115,12 @@ private:
     WiFiManager &m_wm;
     Preferences m_preferences;
     std::vector<Parameter> m_parameters;
+    std::vector<WiFiManagerParameter *> m_legendParameters;
     std::unordered_map<std::string, std::vector<std::function<void(const char *section, const char *varName)>>> m_changeCallbacks;
     bool m_requiresRestart = false;
 
     template <typename T, typename ParameterType, typename... Args>
-    void addConfig(ParamType paramType, const char *section, const char *varName, T *var, const char *description, uint8_t length, bool advanced,
+    void addConfig(ParamType paramType, const char *section, const char *varName, T *var, const char *description, int length, bool advanced,
                    std::function<void(T &)> loadFromPreferences, std::function<void(ParameterType *, T &)> setParameterValue, std::function<void(T &)> saveToPreferences, Args... args);
 
     std::string makeKey(const char *section, const char *varName);

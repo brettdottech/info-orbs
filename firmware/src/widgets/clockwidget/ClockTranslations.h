@@ -6,6 +6,7 @@
 // All translation variables for ClockWidget should start with "t_clock"
 extern Translation t_clockNormal;
 extern Translation t_clockNixie;
+extern Translation t_clockAnalog;
 extern Translation t_clockCustom;
 extern Translation t_clockNotAvailable;
 extern Translation t_clockDefaultType;

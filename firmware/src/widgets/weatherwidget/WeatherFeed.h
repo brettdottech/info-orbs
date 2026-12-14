@@ -6,7 +6,7 @@
 
 class WeatherFeed {
 public:
-    virtual bool getWeatherData(WeatherDataModel &model) = 0;
+    virtual bool getWeatherData(WeatherDataModel &model, bool highPriority = false) = 0;
     virtual void setupConfig(ConfigManager &config) = 0;
     virtual ~WeatherFeed() = default;
 };

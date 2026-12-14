@@ -20,7 +20,7 @@
 class TempestFeed : public WeatherFeed {
 public:
     TempestFeed(const String &apiKey, int units);
-    bool getWeatherData(WeatherDataModel &model) override;
+    bool getWeatherData(WeatherDataModel &model, bool highPriority = false) override;
     void setupConfig(ConfigManager &config) override;
     void processResponse(int httpCode, const String &response, WeatherDataModel &model);
     void preProcessResponse(int httpCode, String &response);

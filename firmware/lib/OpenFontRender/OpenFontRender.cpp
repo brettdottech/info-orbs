@@ -18,10 +18,7 @@
 /*_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/*/
 /*! \cond PRIVATE */
 
-typedef struct {
-	enum OFR::LoadFontFrom from; // data source
-	uint8_t debug_level;         // debug level
-} FontDataInfo;
+using FontDataInfo = OFR::FontDataInfo;
 
 typedef struct {
 	FT_Glyph glyph;
@@ -1306,7 +1303,8 @@ void OpenFontRender::set_printFunc(std::function<void(const char *)> user_func) 
 FT_Error OpenFontRender::loadFont(enum OFR::LoadFontFrom from) {
 	FT_Face face;
 	FT_Error error;
-	FontDataInfo info = {from, _debug_level};
+	_font_data_info.from        = from;
+	_font_data_info.debug_level = _debug_level;
 
 	if (g_NeedInitialize) {
 		error = FT_Init_FreeType(&g_FtLibrary);
@@ -1317,8 +1315,8 @@ FT_Error OpenFontRender::loadFont(enum OFR::LoadFontFrom from) {
 		g_NeedInitialize = false;
 	}
 
-	// 現在の引数は適当
-	error = FTC_Manager_New(g_FtLibrary, _cache.max_faces, _cache.max_sizes, _cache.max_bytes, &ftc_face_requester, &info, &_ftc_manager);
+	// Pass member pointer so requester_data remains valid for the lifetime of _ftc_manager
+	error = FTC_Manager_New(g_FtLibrary, _cache.max_faces, _cache.max_sizes, _cache.max_bytes, &ftc_face_requester, &_font_data_info, &_ftc_manager);
 	if (error) {
 		debugPrintf((_debug_level & OFR_ERROR), "FTC_Manager_New error: 0x%02X\n", error);
 		return error;

@@ -1,10 +1,19 @@
 #include "WebDataModel.h"
 
+WebDataModel::~WebDataModel() {
+    delete[] m_elements;
+    m_elements = nullptr;
+}
+
 String WebDataModel::getLabel() {
     return m_label;
 }
 
 void WebDataModel::setLabel(String label) {
+    static constexpr size_t kMaxLabelLen = 128;
+    if (label.length() > kMaxLabelLen) {
+        label.remove(kMaxLabelLen);
+    }
     if (m_label != label) {
         m_label = label;
         m_changed = true;
@@ -16,6 +25,10 @@ String WebDataModel::getData() {
 }
 
 void WebDataModel::setData(String data, int32_t defaultColor, int32_t defaultBackground) {
+    static constexpr size_t kMaxDataLen = 128;
+    if (data.length() > kMaxDataLen) {
+        data.remove(kMaxDataLen);
+    }
     if (m_data != data) {
         m_data = data;
         setElementsCount(0);
@@ -39,15 +52,17 @@ int32_t WebDataModel::getElementsCount() {
 }
 
 void WebDataModel::initElements(int32_t count) {
-    if (m_elementsCount > 0) {
-        delete[] m_elements;
+    delete[] m_elements;
+    m_elements = nullptr;
+    if (count > 0) {
+        m_elements = new WebDataElementModel[count];
     }
-    m_elements = new WebDataElementModel[count];
 }
 void WebDataModel::setElementsCount(int32_t count) {
-    if (m_elementsCount != count) {
-        initElements(count);
-        m_elementsCount = count;
+    int32_t safeCount = (count > 0) ? count : 0;
+    if (m_elementsCount != safeCount) {
+        initElements(safeCount);
+        m_elementsCount = safeCount;
     }
 }
 
@@ -120,8 +135,8 @@ void WebDataModel::parseData(const JsonObject &doc, int32_t defaultColor, int32_
         setData(doc["data"].as<JsonArray>(), defaultColor, defaultBackground);
     } else if (const char *data = doc["data"]) {
         setData(data, defaultColor, defaultBackground);
-    } else if (String data = doc["data"].as<String>()) {
-        setData(data, defaultColor, defaultBackground);
+    } else if (!doc["data"].isNull()) {
+        setData(doc["data"].as<String>(), defaultColor, defaultBackground);
     }
     if (const char *color = doc["color"]) {
         setDataColor(color);
@@ -166,10 +181,9 @@ void WebDataModel::draw(ScreenManager &manager) {
     }
     manager.setLegacyTextDatum(MC_DATUM);
 
-    if (getElementsCount() > 0) {
+    if (getElementsCount() > 0 && m_elements != nullptr) {
         for (int i = 0; i < getElementsCount(); i++) {
-            WebDataElementModel element = getElement(i);
-            element.draw(manager);
+            m_elements[i].draw(manager);
         }
     } else {
         manager.setLegacyTextColor(getDataColor(), getBackgroundColor());

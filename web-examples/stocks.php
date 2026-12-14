@@ -1,6 +1,14 @@
 <?php
-$stocks = explode(",", $_GET['stocks']);
-$displays = ['interval' => '20000', 'displays' => []];
+$rawStocks = $_GET['stocks'] ?? '';
+$stocks = array_values(array_filter(array_map('trim', explode(",", $rawStocks)), 'strlen'));
+if (empty($stocks)) {
+	http_response_code(400);
+	header('Content-Type: application/json; charset=utf-8');
+	echo json_encode(['error' => 'Missing stocks query parameter']);
+	exit;
+}
+
+$displays = ['interval' => 20000, 'displays' => []];
 foreach ($stocks as $stock) {
 	$stockData = outputStockDisplay($stock);
 	$displays['displays'][] = $stockData;
@@ -12,19 +20,23 @@ exit;
 
 function get_stock_data($symbol)
 {
-	$apiKey = 'aVhwT1NWWkhIZVBRZlIwOUlHb01keWFrMEI5Ql9QM1ZIZndtay1ub0V3OD0';
-	$url = sprintf('https://api.marketdata.app/v1/stocks/quotes/%s/?token=%s', $symbol, $apiKey);
-	$json = file_get_contents($url);
+	$apiKey = getenv('MARKETDATA_API_KEY') ?: 'YOUR_API_KEY';
+	$url = sprintf('https://api.marketdata.app/v1/stocks/quotes/%s/?token=%s', rawurlencode($symbol), rawurlencode($apiKey));
+	$json = @file_get_contents($url);
+	if ($json === false) {
+		return null;
+	}
 	return json_decode($json, true);
 }
 
 function outputStockDisplay($symbol)
 {
 	$data = get_stock_data($symbol);
-	$price = $data['last'][0];
-	$change = $data['change'][0];
-	$changePercent = $data['changepct'][0];
+	$price = $data['last'][0] ?? 0.0;
+	$change = $data['change'][0] ?? 0.0;
+	$changePercent = $data['changepct'][0] ?? 0.0;
 	$changePercent = round($changePercent * 100, 2);
+	$changeColor = ($change >= 0) ? 'green' : 'red';
 
 	$headerColor = 'blue';
 
@@ -79,7 +91,7 @@ function outputStockDisplay($symbol)
 				'size' => 4,
 				'align' => 'center',
 				'text' => sprintf('%.2f%%', $changePercent),
-				'color' => 'green',
+				'color' => $changeColor,
 				'background' => 'black',
 			],
             [

@@ -47,7 +47,7 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: firmware-${{ matrix.test_config }}
-          path: .pio/build/esp32doit-devkit-v1/firmware.bin
+          path: .pio/build/infoorbs-v0_3/firmware.bin
 
       - name: Output artifact URL
         if: ${{ matrix.os == 'ubuntu-latest' }}

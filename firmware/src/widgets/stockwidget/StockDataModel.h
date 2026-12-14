@@ -3,10 +3,8 @@
 
 #include <Arduino.h>
 
-#include <iomanip>
-
-enum Status {
-    STOCK_EMTPY,
+enum StockStatus {
+    STOCK_EMPTY,
     STOCK_UNINITIALIZED,
     STOCK_UPDATING,
     STOCK_READY,
@@ -28,10 +26,10 @@ public:
     StockDataModel &setCurrentPrice(float currentPrice);
     float getCurrentPrice();
     String getCurrentPrice(int8_t digits);
-    StockDataModel &setHighPrice(float volume);
+    StockDataModel &setHighPrice(float highPrice);
     float getHighPrice();
     String getHighPrice(int8_t digits);
-    StockDataModel &setLowPrice(float volume);
+    StockDataModel &setLowPrice(float lowPrice);
     float getLowPrice();
     String getLowPrice(int8_t digits);
     StockDataModel &setPriceChange(float change);
@@ -42,24 +40,24 @@ public:
     String getPercentChange(int8_t digits);
     bool isChanged();
     StockDataModel &setChangedStatus(bool changed);
-    Status getStatus();
-    StockDataModel &setStatus(Status status);
+    bool hasValidData() const;
+    StockDataModel &setHasValidData(bool hasData);
+    StockStatus getStatus() const;
+    StockDataModel &setStatus(StockStatus status);
 
 private:
     String m_symbol = "";
     String m_ticker = "";
     String m_company = "";
-    String m_currencySymbolGBP = "£";
-    String m_currencySymbolEUR = "€";
-    String m_currencySymbol = "";
+    String m_currencySymbol = "$";
     float m_currentPrice = 0.0;
-    float m_volume = 0.0;
     float m_highPrice = 0.0;
     float m_lowPrice = 0.0;
     float m_priceChange = 0.0;
     float m_percentChange = 0.0;
     bool m_changed = false;
-    Status m_status = STOCK_EMTPY;
+    bool m_hasValidData = false;
+    StockStatus m_status = STOCK_EMPTY;
 };
 
 #endif // STOCK_DATA_MODEL_H

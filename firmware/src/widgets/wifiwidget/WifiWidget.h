@@ -18,6 +18,7 @@ public:
 
 private:
     void connectionTimedOut();
+    bool tryDirectConnect(const String &ssid, const String &pass);
 
     WiFiManager &m_wifiManager;
 
@@ -32,8 +33,9 @@ private:
     String m_dotsString{""};
     String m_ipaddress{""};
     String m_apssid{""};
-    int m_connectionTimer{0};
-    const int m_connectionTimeout{10000};
+    unsigned long m_connectStartMillis{0};
+    unsigned long m_lastDotMillis{0};
+    const unsigned long m_connectionTimeout{10000UL};
 };
 
 #endif // WIFIWIDGET_H

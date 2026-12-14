@@ -1,13 +1,12 @@
 
 #include "WebDataWidget.h"
+#include "TaskFactory.h"
+#include <ArduinoLog.h>
 
 WebDataWidget::WebDataWidget(ScreenManager &manager, ConfigManager &config, String url) : Widget(manager, config) {
+    m_enabled = (INCLUDE_WEBDATA == WIDGET_ON);
     httpRequestAddress = url;
-
     m_lastUpdate = 0;
-    for (int i = 0; i < 5; i++) {
-        m_obj[i] = WebDataModel();
-    }
 }
 
 WebDataWidget::~WebDataWidget() {
@@ -20,7 +19,7 @@ void WebDataWidget::buttonPressed(uint8_t buttonId, ButtonState state) {
 }
 
 void WebDataWidget::draw(bool force) {
-    for (int i = 0; i < 5; i++) {
+    for (int i = 0; i < NUM_SCREENS; i++) {
         WebDataModel *data = &m_obj[i];
         if (force) {
             data->setInitializedStatus(false);
@@ -35,38 +34,59 @@ void WebDataWidget::draw(bool force) {
 }
 
 void WebDataWidget::update(bool force) {
-    if (force || m_lastUpdate == 0 || (millis() - m_lastUpdate) >= m_updateDelay) {
-        HTTPClient http;
-        http.begin(httpRequestAddress);
-        int httpCode = http.GET();
+    if (httpRequestAddress.isEmpty()) {
+        return;
+    }
+    if (m_requestInFlight) {
+        if (force) {
+            TaskManager::getInstance()->promoteTask(httpRequestAddress);
+        }
+        return;
+    }
 
-        if (httpCode > 0) { // Check for the returning code
-            JsonDocument doc;
-            DeserializationError error = deserializeJson(doc, http.getString());
-            if (!error) {
-                if (doc["interval"].is<int>()) {
-                    m_updateDelay = doc["interval"];
-                }
-                JsonVariant array;
-                if (doc["displays"].is<JsonArray>()) {
-                    array = doc["displays"].as<JsonArray>();
-                } else {
-                    // Handle legacy response that doesn't have response level data
-                    array = doc.as<JsonArray>();
-                }
-                for (int i = 0; i < array.size(); i++) {
-                    m_obj[i].parseData(array[i].as<JsonObject>(), m_defaultColor, m_defaultBackground);
-                }
-                m_lastUpdate = millis();
-            } else {
-                // Handle JSON deserialization error
-                Serial.println("deserializeJson() failed");
+    if (force || m_lastUpdate == 0 || (millis() - m_lastUpdate) >= m_updateDelay) {
+        auto task = TaskFactory::createHttpGetTask(httpRequestAddress, [this](int httpCode, const String &response) {
+            processResponse(httpCode, response);
+        });
+
+        if (TaskManager::getInstance()->addTask(std::move(task), force)) {
+            m_requestInFlight = true;
+            m_lastUpdate = millis();
+        } else {
+            m_lastUpdate = millis();
+            Log.warningln("WebDataWidget failed to queue request for %s", httpRequestAddress.c_str());
+        }
+    }
+}
+
+void WebDataWidget::processResponse(int httpCode, const String &response) {
+    m_requestInFlight = false;
+    m_lastUpdate = millis();
+
+    if (httpCode == HTTP_CODE_OK) {
+        JsonDocument doc;
+        DeserializationError error = deserializeJson(doc, response);
+        if (!error) {
+            if (doc["interval"].is<int>()) {
+                int interval = doc["interval"].as<int>();
+                m_updateDelay = static_cast<unsigned long>(interval >= 1000 ? interval : 1000);
+            }
+            JsonArray array;
+            if (doc["displays"].is<JsonArray>()) {
+                array = doc["displays"].as<JsonArray>();
+            } else if (doc.is<JsonArray>()) {
+                // Handle legacy response that doesn't have response level data
+                array = doc.as<JsonArray>();
+            }
+            size_t count = (array.size() < NUM_SCREENS) ? array.size() : NUM_SCREENS;
+            for (size_t i = 0; i < count; i++) {
+                m_obj[i].parseData(array[i].as<JsonObject>(), m_defaultColor, m_defaultBackground);
             }
         } else {
-            // Handle HTTP request error
-            Serial.printf("HTTP request failed, error: %s\n", http.errorToString(httpCode).c_str());
+            Log.errorln("WebDataWidget deserializeJson() failed: %s", error.c_str());
         }
-        http.end();
+    } else {
+        Log.errorln("WebDataWidget HTTP request failed, error: %d", httpCode);
     }
 }
 

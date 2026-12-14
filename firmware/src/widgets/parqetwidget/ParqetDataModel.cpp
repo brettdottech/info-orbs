@@ -1,11 +1,20 @@
 #include "ParqetDataModel.h"
 #include "Utils.h"
 #include "config_helper.h"
+#include <ArduinoLog.h>
 
 ParqetDataModel::ParqetDataModel() {
 }
 
+ParqetDataModel::~ParqetDataModel() {
+    delete[] m_holdings;
+    delete[] m_chartdata;
+}
+
 void sortHoldings(ParqetHoldingDataModel *holdings, int size) {
+    if (!holdings || size <= 1) {
+        return;
+    }
     for (int i = 0; i < size - 1; i++) {
         for (int j = 0; j < size - i - 1; j++) {
             if (holdings[j].getCurrentValue() < holdings[j + 1].getCurrentValue()) {
@@ -18,13 +27,16 @@ void sortHoldings(ParqetHoldingDataModel *holdings, int size) {
 }
 
 void ParqetDataModel::setHoldings(ParqetHoldingDataModel *holdings, int count) {
-    Serial.printf("setHolding() count=%d\n", count);
+    Log.traceln("ParqetDataModel::setHoldings() count=%d", count);
+    if (holdings == m_holdings) {
+        return;
+    }
     // Delete old array
     delete[] m_holdings;
     // Assign new array
     sortHoldings(holdings, count);
     m_holdings = holdings;
-    m_holdingsCount = count;
+    m_holdingsCount = (holdings && count > 0) ? count : 0;
 }
 
 ParqetHoldingDataModel &ParqetDataModel::getHolding(int index) {
@@ -32,17 +44,20 @@ ParqetHoldingDataModel &ParqetDataModel::getHolding(int index) {
 }
 
 void ParqetDataModel::setChartData(float *chartData, int count) {
-    Serial.printf("setChartData() count=%d\n", count);
+    Log.traceln("ParqetDataModel::setChartData() count=%d", count);
+    if (chartData == m_chartdata) {
+        return;
+    }
     // Delete old array
     delete[] m_chartdata;
     // Assign new array
     m_chartdata = chartData;
-    m_chartdataCount = count;
+    m_chartdataCount = (chartData && count > 0) ? count : 0;
 }
 
 void ParqetDataModel::clearChartData() {
-    Serial.println("clearChartData()");
-    setChartData(new float[0], 0);
+    Log.traceln("ParqetDataModel::clearChartData()");
+    setChartData(nullptr, 0);
 }
 
 float *ParqetDataModel::getChartData() {

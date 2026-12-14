@@ -16,75 +16,84 @@ struct GrayscaleToTargetColorCache {
 GrayscaleToTargetColorCache grayscaleToTargetColorCache; // Global cache for grayscaleToTargetColor
 
 int Utils::getWrappedLines(String (&lines)[MAX_WRAPPED_LINES], String str, int limit) {
-    char buf[str.length() + 1];
-    char lineBuf[limit + 1];
-    str.toCharArray(buf, str.length() + 1);
+    if (limit <= 0) {
+        for (int i = 0; i < MAX_WRAPPED_LINES; i++) {
+            lines[i] = "";
+        }
+        return 0;
+    }
 
-    char *p = buf;
-    char *eol;
+    size_t len = str.length();
+    size_t pos = 0;
     int lineCount = 0;
+
     for (int i = 0; i < MAX_WRAPPED_LINES; i++) {
-        if (p - buf > strlen(buf)) {
+        if (pos >= len) {
             lines[i] = "";
             continue;
         }
-        eol = strchr(p, '\n');
-        if (eol == NULL) {
-            eol = p + strlen(p);
-        }
 
-        if (eol - p > limit) {
-            eol = p + limit;
-            while (*eol != ' ' && *eol != '\n' && eol > p) {
-                eol--;
+        int nlIdx = str.indexOf('\n', pos);
+        size_t eol = (nlIdx >= 0) ? static_cast<size_t>(nlIdx) : len;
+
+        if (eol - pos > static_cast<size_t>(limit)) {
+            size_t breakPos = pos + static_cast<size_t>(limit);
+            size_t scan = breakPos;
+            while (scan > pos && str[scan] != ' ') {
+                scan--;
             }
+            // If a single word exceeds limit, hard-break at limit instead of looping/dropping characters
+            eol = (scan > pos) ? scan : breakPos;
         }
-        strncpy(lineBuf, p, eol - p);
-        lineBuf[eol - p] = '\0';
 
-        lines[i] = String(lineBuf);
+        lines[i] = str.substring(pos, eol);
         lineCount++;
-        p = eol + 1;
+
+        if (eol < len && (str[eol] == ' ' || str[eol] == '\n')) {
+            pos = eol + 1;
+        } else {
+            pos = eol;
+        }
     }
     return lineCount;
 }
 
 String Utils::getWrappedLine(String str, int limit, int lineNum, int maxLines) {
-    if (lineNum > maxLines) {
+    if (limit <= 0 || maxLines <= 0 || lineNum < 0 || lineNum >= maxLines) {
         return "";
     }
-    char buf[str.length() + 1];
-    char lineBuf[limit + 1];
-    str.toCharArray(buf, str.length() + 1);
 
-    String lines[maxLines];
+    size_t len = str.length();
+    size_t pos = 0;
 
-    char *p = buf;
-    char *eol;
-
-    for (int i = 0; i < maxLines && i <= lineNum; i++) {
-        if (p - buf > strlen(buf)) {
-            lines[i] = "";
-            continue;
-        }
-        eol = strchr(p, '\n');
-        if (eol == NULL) {
-            eol = p + strlen(p);
+    for (int i = 0; i < maxLines; i++) {
+        if (pos >= len) {
+            return "";
         }
 
-        if (eol - p > limit) {
-            eol = p + limit;
-            while (*eol != ' ' && *eol != '\n' && eol > p) {
-                eol--;
+        int nlIdx = str.indexOf('\n', pos);
+        size_t eol = (nlIdx >= 0) ? static_cast<size_t>(nlIdx) : len;
+
+        if (eol - pos > static_cast<size_t>(limit)) {
+            size_t breakPos = pos + static_cast<size_t>(limit);
+            size_t scan = breakPos;
+            while (scan > pos && str[scan] != ' ') {
+                scan--;
             }
+            eol = (scan > pos) ? scan : breakPos;
         }
-        strncpy(lineBuf, p, eol - p);
-        lineBuf[eol - p] = '\0';
 
-        lines[i] = String(lineBuf);
-        p = eol + 1;
+        if (i == lineNum) {
+            return str.substring(pos, eol);
+        }
+
+        if (eol < len && (str[eol] == ' ' || str[eol] == '\n')) {
+            pos = eol + 1;
+        } else {
+            pos = eol;
+        }
     }
-    return lines[lineNum];
+    return "";
 }
 
 int32_t Utils::stringToColor(String color) {
@@ -136,24 +145,27 @@ int32_t Utils::stringToColor(String color) {
         return TFT_SILVER;
     } else if (color == "skyblue") {
         return TFT_SKYBLUE;
-    } else if (color == "vilolet") {
+    } else if (color == "violet") {
         return TFT_VIOLET;
     } else {
-        Log.warningln("Invalid color: %s", color);
+        Log.warningln("Invalid color: %s", color.c_str());
         return TFT_BLACK;
     }
 }
 
 String Utils::formatFloat(float value, int8_t digits) {
-    char tmp[30] = {};
-    dtostrf(value, 1, digits, tmp);
-    return tmp;
+    char tmp[64] = {};
+    int clampedDigits = constrain(static_cast<int>(digits), 0, 10);
+    snprintf(tmp, sizeof(tmp), "%.*f", clampedDigits, static_cast<double>(value));
+    return String(tmp);
 }
 
 int32_t Utils::stringToAlignment(String alignment) {
+    alignment.trim();
     alignment.toLowerCase();
-    if (alignment.indexOf(" ") != -1) {
-        alignment = alignment[0] + alignment.substring(alignment.indexOf(" ") + 1, 1);
+    int spaceIdx = alignment.indexOf(' ');
+    if (spaceIdx > 0 && spaceIdx + 1 < static_cast<int>(alignment.length())) {
+        alignment = String(alignment[0]) + alignment[spaceIdx + 1];
     }
     alignment.replace(" ", "");
     if (alignment == "tl") {
@@ -180,12 +192,6 @@ int32_t Utils::stringToAlignment(String alignment) {
         return CC_DATUM;
     } else if (alignment == "cr") {
         return CR_DATUM;
-    } else if (alignment == "bl") {
-        return BL_DATUM;
-    } else if (alignment == "bc") {
-        return BC_DATUM;
-    } else if (alignment == "br") {
-        return BR_DATUM;
     } else if (alignment == "l") {
         return L_BASELINE;
     } else if (alignment == "c") {
@@ -349,7 +355,7 @@ void Utils::colorizeImageData(uint16_t *pixels565, size_t length, uint32_t targe
             continue;
         }
         // Convert RGB565 to RGB888
-        uint32_t color888 = rgb565ToRgb888(pixels565[i], true);
+        uint32_t color888 = rgb565ToRgb888(pixels565[i], swapBytes);
 
         // Extract grayscale (approximate)
         uint8_t r = (color888 >> 16) & 0xFF;

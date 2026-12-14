@@ -27,7 +27,7 @@ public:
     bool pressedLong();
     bool pressedVeryLong();
     ButtonState getState();
-    void isrButtonChange();
+    void IRAM_ATTR isrButtonChange();
 
 #if BUTTON_MODE == INPUT_PULLDOWN
     const static bool PRESSED_LEVEL = HIGH;
@@ -59,12 +59,13 @@ public:
 #endif
 
 private:
-    uint8_t m_pin;
+    uint8_t m_pin = 0;
     volatile bool m_pinLevel;
     volatile ButtonState m_state;
     volatile bool m_hasChanged;
     volatile unsigned long m_lastPinLevelChange = 0;
     volatile unsigned long m_pressedSince = 0;
+    portMUX_TYPE m_mux = portMUX_INITIALIZER_UNLOCKED;
 
     bool has_changed();
 };

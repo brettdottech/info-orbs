@@ -15,12 +15,11 @@
 #define INCLUDE_WEBDATA WIDGET_DISABLED
 #define INCLUDE_MQTT WIDGET_DISABLED
 #define INCLUDE_5ZONE WIDGET_OFF
-#define INCLUDE_MATRIXSCREEN WIDGET_OFF
+#define INCLUDE_AMBIENT WIDGET_OFF
+#define INCLUDE_TIMER WIDGET_OFF
 
-// WEATHER FEED SELECTION (ONLY SET ONE FEED TO TRUE)
-#define WEATHER_VISUALCROSSING_FEED true
-#define WEATHER_OPENWEATHERMAP_FEED false // requires your own API key (get it from https://home.openweathermap.org/users/sign_up)
-#define WEATHER_TEMPEST_FEED false
+// WEATHER FEED SELECTION: WEATHER_FEED_VISUALCROSSING, WEATHER_FEED_OPENWEATHERMAP (requires API key), or WEATHER_FEED_TEMPEST
+#define WEATHER_FEED WEATHER_FEED_VISUALCROSSING
 
 // ADVANCED COMPILE OPTIONS
 
@@ -32,7 +31,7 @@
 // TRUETYPE FONT CONFIGURATION
 // #define DEFAULT_FONT ROBOTO_REGULAR
 
-// #define INCLUDE_MDNS // Include mDNS responder, for local name resolution without DNS (disable to save flash/memory)
+// #define DEVICE_HOSTNAME "infoorbs" // Custom DHCP hostname (blank = InfoOrbs-<MAC6>)
 
 // Log levels: LOG_LEVEL_SILENT, LOG_LEVEL_FATAL, LOG_LEVEL_ERROR,
 // LOG_LEVEL_WARNING, LOG_LEVEL_INFO, LOG_LEVEL_TRACE, LOG_LEVEL_VERBOSE (NOTICE is the same as INFO, it's kept for backward compatability)
@@ -58,6 +57,11 @@
 
 // MAIN CONFIGURATION
 #define TIMEZONE_API_LOCATION "America/Vancouver" // Use timezone from this list: https://timezonedb.com/time-zones
+// Optional WebPortal HTTP Basic Auth (also toggleable via Setup -> Auth)
+// #define WEBPORTAL_AUTH_ENABLED true
+// #define WEBPORTAL_USER "admin"
+// #define WEBPORTAL_PASSWORD ""
+// #define WEBPORTAL_API_KEY "" // Optional X-API-Key token for Home Assistant / automation scripts
 #define ORB_ROTATION 0 // 0 = Normal, 1 = 90 degrees CW, 2 = 180 degrees, 3 = 270 degrees
 #define WIDGET_CYCLE_DELAY 0 // Automatically cycle widgets every X seconds, set to 0 to disable
 #define LANGUAGE LANG_EN // Language selection - possible values are LANG_EN, LANG_DE, LANG_FR
@@ -78,7 +82,6 @@
 // WEATHER CONFIGURATION
 #define WEATHER_SCREEN_MODE Dark // Can be either Light or Dark
 #define WEATHER_UNITS_METRIC // Comment this line out (or delete it) if you want imperial units for the weather
-#define HIGH_LOW_INTERVAL 0 // Switch between Highs and Lows on 3 day forecast in X seconds - set to 0 to disable
 
 #define WEATHER_VISUALCROSSING_LOCATION "Victoria, BC" // City/state for the weather, look it up on https://www.visualcrossing.com/weather-data
 
@@ -91,7 +94,9 @@
 #define WEATHER_TEMPEST_STATION_NAME "Chicago" // Set the name of your Tempest weather station
 
 // STOCK TICKER CONFIGURATION
-#define STOCK_TICKER_LIST "BTC/USD,USD/CAD,XEQT,SPY,APC&country=Germany" // Choose 5 securities to track. You can track forex, crypto (symbol/USD) or stocks from any exchange (if one ticker is part of multiple exchanges you can add on "&country=Canada" to narrow down to your ticker) (WEB-BASED CONFIG)
+// #define STOCK_API_KEY "YOUR-TWELVEDATA-API-KEY" // Optional: override default Twelve Data API key
+// #define STOCK_API_URL "https://api.twelvedata.com/quote" // Optional: override stock quote API endpoint
+#define STOCK_TICKER_LIST "BTC/USD,USD/CAD,XEQT,SPY,APC&country=Germany" // Choose securities to track (up to 15). You can track forex, crypto (symbol/USD) or stocks from any exchange (if one ticker is part of multiple exchanges you can add on "&country=Canada" to narrow down to your ticker) (WEB-BASED CONFIG)
 #define STOCK_CHANGE_FORMAT 0 // Show percent change (0) or price change (1)
 
 // PARQET.COM PORTFOLIO CONFIGURATION
@@ -113,5 +118,6 @@
 // changing the SSID and password.
 // #define WIFI_SSID "MyWiFiRouter" // Wifi router SSID name (use only 2.4 GHz network)
 // #define WIFI_PASS "WiFiPassword" // Wifi router password
+// #define WIFI_IP_DISPLAY_DELAY 2000 // How long (ms) to display IP address on boot before loading widgets (any button skips)
 
 #endif

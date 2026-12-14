@@ -1,13 +1,9 @@
-#include "5zonewidget/5ZoneWidget.h"
 #include "GlobalResources.h"
+#include "GlobalTime.h"
+#include "LogBuffer.h"
 #include "MainHelper.h"
-#include "clockwidget/ClockWidget.h"
-#include "matrixwidget/MatrixWidget.h"
-#include "mqttwidget/MQTTWidget.h"
-#include "parqetwidget/ParqetWidget.h"
-#include "stockwidget/StockWidget.h"
-#include "weatherwidget/WeatherWidget.h"
-#include "webdatawidget/WebDataWidget.h"
+#include "TaskManager.h"
+#include "WidgetRegistry.h"
 #include "wifiwidget/WifiWidget.h"
 #include <ArduinoLog.h>
 
@@ -19,39 +15,6 @@ ScreenManager *sm{nullptr};
 ConfigManager *config{nullptr};
 OrbsWiFiManager *wifiManager{nullptr};
 WidgetSet *widgetSet{nullptr};
-
-void addWidgets() {
-    // Always add clock
-    widgetSet->add(new ClockWidget(*sm, *config));
-
-#if INCLUDE_WEATHER != WIDGET_DISABLED
-    widgetSet->add(new WeatherWidget(*sm, *config));
-#endif
-
-#if INCLUDE_STOCK != WIDGET_DISABLED
-    widgetSet->add(new StockWidget(*sm, *config));
-#endif
-#if INCLUDE_PARQET != WIDGET_DISABLED
-    widgetSet->add(new ParqetWidget(*sm, *config));
-#endif
-#if INCLUDE_WEBDATA != WIDGET_DISABLED
-    #ifdef WEB_DATA_WIDGET_URL
-    widgetSet->add(new WebDataWidget(*sm, *config, WEB_DATA_WIDGET_URL));
-    #endif
-    #ifdef WEB_DATA_STOCK_WIDGET_URL
-    widgetSet->add(new WebDataWidget(*sm, *config, WEB_DATA_STOCK_WIDGET_URL));
-    #endif
-#endif
-#if INCLUDE_MQTT != WIDGET_DISABLED
-    widgetSet->add(new MQTTWidget(*sm, *config));
-#endif
-#if INCLUDE_5ZONE != WIDGET_DISABLED
-    widgetSet->add(new FiveZoneWidget(*sm, *config));
-#endif
-#if INCLUDE_MATRIXSCREEN != WIDGET_DISABLED
-    widgetSet->add(new MatrixWidget(*sm, *config));
-#endif
-}
 
 void setup() {
     // Initialize global resources
@@ -72,8 +35,8 @@ void setup() {
 #ifdef LOG_TIMESTAMP
     Log.setPrefix(MainHelper::printPrefix);
 #endif
-    Log.begin(LOG_LEVEL, &Serial);
-    Log.noticeln("🚀 Starting up...");
+    Log.begin(LOG_LEVEL, &LogBuffer::getInstance());
+    Log.noticeln("Starting up...");
     Log.noticeln("PCB Version: %s", PCB_VERSION);
 
     wifiManager = new OrbsWiFiManager();
@@ -94,7 +57,8 @@ void setup() {
     wifiWidget->setup();
 
     globalTime = GlobalTime::getInstance();
-    addWidgets();
+    registerWidgets(widgetSet, sm, config);
+    MainHelper::setupStartupWidget();
     config->setupWebPortal();
     MainHelper::resetCycleTimer();
 }
@@ -102,6 +66,7 @@ void setup() {
 void loop() {
     MainHelper::watchdogReset();
     if (wifiWidget->isConnected() == false) {
+        MainHelper::checkFactoryResetButton();
         wifiWidget->update();
         wifiWidget->draw();
         widgetSet->setClearScreensOnDrawCurrent(); // Clear screen after wifiWidget
@@ -109,20 +74,54 @@ void loop() {
     } else {
         if (!widgetSet->initialUpdateDone()) {
             widgetSet->initializeAllWidgetsData();
-            MainHelper::setupWebPortalEndpoints();
+            unsigned long minSplashMs = MainHelper::getBootDurationMs();
+            if (minSplashMs > 0UL) {
+                while (millis() - MainHelper::getWelcomeStartMs() < minSplashMs) {
+                    MainHelper::watchdogReset();
+                    globalTime->updateTime();
+                    wifiManager->process();
+                    TaskManager::getInstance()->processAwaitingTasks();
+                    TaskManager::getInstance()->processTaskResponses();
+                    if (digitalRead(BUTTON_LEFT_PIN) == Button::PRESSED_LEVEL ||
+                        digitalRead(BUTTON_MIDDLE_PIN) == Button::PRESSED_LEVEL ||
+                        digitalRead(BUTTON_RIGHT_PIN) == Button::PRESSED_LEVEL) {
+                        break;
+                    }
+                    delay(15);
+                }
+            }
         }
         globalTime->updateTime();
 
         MainHelper::checkButtons();
+        MainHelper::updateHud();
+        MainHelper::updateRebootTelemetry();
+        MainHelper::checkWiFiHealth();
 
         widgetSet->updateCurrent();
-        MainHelper::updateBrightnessByTime(globalTime->getHour24());
-        widgetSet->drawCurrent();
-
-        MainHelper::checkCycleWidgets();
+        if (globalTime->getUnixEpoch() > 0) {
+            MainHelper::updateBrightnessByTime(globalTime->getHour24(), globalTime->getMinute());
+        }
+        if (!MainHelper::isHudActive() && !MainHelper::isDisplaySleeping()) {
+            // Never overlap Core 1 TTF/JPEG draws with Core 0 mbedTLS handshakes (prevents C0:HTTP:GET + C1:DRAW OOM panics).
+            // Non-blocking take keeps buttons and WebPortal responsive while Core 0 finishes HTTPS requests.
+            if (!drawTlsMutex || xSemaphoreTake(drawTlsMutex, 0) == pdTRUE) {
+                MainHelper::setCrashBreadcrumb("DRAW");
+                widgetSet->drawCurrent();
+                if (drawTlsMutex) {
+                    xSemaphoreGive(drawTlsMutex);
+                }
+            }
+            MainHelper::checkCycleWidgets();
+        }
+        MainHelper::setCrashBreadcrumb("WEB");
         wifiManager->process();
+        MainHelper::setCrashBreadcrumb("TASK_Q");
         TaskManager::getInstance()->processAwaitingTasks();
+        MainHelper::setCrashBreadcrumb("TASK_RESP");
         TaskManager::getInstance()->processTaskResponses();
+        MainHelper::setCrashBreadcrumb("IDLE");
+        vTaskDelay(1);
     }
 #ifdef MEMORY_DEBUG_INTERVAL
     ShowMemoryUsage::printSerial();

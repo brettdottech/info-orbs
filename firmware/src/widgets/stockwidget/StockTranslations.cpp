@@ -6,7 +6,7 @@
 // All translation variables for StockWidget should start with "t_stock"
 
 constexpr Translation t_stockList = {
-    "List of securities to track.  If there are more securities than the number of screens, your list will paginate. You can track forex, crypto (symbol/USD) or stocks from any exchange (if one ticker is part of multiple exchanges you can add on '&country=Canada' to narrow down to your ticker)", // EN
+    "Tracked Symbols", // EN
     nullptr, // DE
     nullptr, // FR
 };
@@ -35,8 +35,20 @@ constexpr Translation t_stock52week = {
     nullptr, // FR
 };
 
+constexpr Translation t_stockAutoPaginate = {
+    "Auto-paginate stock pages", // EN
+    "Aktienseiten automatisch wechseln", // DE
+    "Pagination automatique des actions", // FR
+};
+
 constexpr Translation t_stockSwitchInterval = {
-    "Time to disply before paginating, set to 0 to disable auto pagination", // EN
-    nullptr, // DE
-    nullptr, // FR
+    "Page display duration (seconds)", // EN
+    "Anzeigedauer pro Seite (Sekunden)", // DE
+    "Duree d'affichage par page (secondes)", // FR
+};
+
+constexpr Translation t_stockRefreshInterval = {
+    "Quote refresh interval (minutes)", // EN
+    "Kurs-Aktualisierung (Minuten)", // DE
+    "Intervalle d'actualisation (minutes)", // FR
 };

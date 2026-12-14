@@ -1,9 +1,14 @@
 <?php
-ini_set('display_errors', 1);
-ini_set('display_startup_errors', 1);
-error_reporting(E_ALL);
-$stocks = explode(",", $_GET['stocks']);
-$displays = ['interval' => '20000', 'displays' => []];
+$rawStocks = $_GET['stocks'] ?? '';
+$stocks = array_values(array_filter(array_map('trim', explode(",", $rawStocks)), 'strlen'));
+if (empty($stocks)) {
+    http_response_code(400);
+    header('Content-Type: application/json; charset=utf-8');
+    echo json_encode(['error' => 'Missing stocks query parameter']);
+    exit;
+}
+
+$displays = ['interval' => 20000, 'displays' => []];
 
 $stockData = requestStockData($stocks);
 foreach ($stockData as $stock => $data) {
@@ -19,16 +24,14 @@ function requestStockData($stocks)
     $running = null;
     $mh = curl_multi_init();
 
-    $apiKey = 'aVhwT1NWWkhIZVBRZlIwOUlHb01keWFrMEI5Ql9QM1ZIZndtay1ub0V3OD0';
+    $apiKey = getenv('MARKETDATA_API_KEY') ?: 'YOUR_API_KEY';
     $ch = [];
     foreach ($stocks as $idx => $stock) {
         $ch[$idx] = curl_init();
-        $url = sprintf('https://api.marketdata.app/v1/stocks/quotes/%s/?token=%s', $stock, $apiKey);
+        $url = sprintf('https://api.marketdata.app/v1/stocks/quotes/%s/?token=%s', rawurlencode($stock), rawurlencode($apiKey));
         curl_setopt($ch[$idx], CURLOPT_URL, $url);
         curl_setopt($ch[$idx], CURLOPT_RETURNTRANSFER, 1);
 
-
-        // Other curl options....
         curl_multi_add_handle($mh, $ch[$idx]);
     }
 
@@ -39,8 +42,10 @@ function requestStockData($stocks)
 
     $stockData = [];
     foreach ($stocks as $idx => $stock) {
-        $stockData[$stock] = json_decode(curl_multi_getcontent($ch[$idx]), true);
+        $content = curl_multi_getcontent($ch[$idx]);
+        $stockData[$stock] = ($content !== false && $content !== null) ? json_decode($content, true) : null;
         curl_multi_remove_handle($mh, $ch[$idx]);
+        curl_close($ch[$idx]);
     }
     curl_multi_close($mh);
 
@@ -50,10 +55,11 @@ function requestStockData($stocks)
 
 function outputStockDisplay($symbol, $data)
 {
-    $price = $data['last'][0];
-    $change = $data['change'][0];
-    $changePercent = $data['changepct'][0];
+    $price = $data['last'][0] ?? 0.0;
+    $change = $data['change'][0] ?? 0.0;
+    $changePercent = $data['changepct'][0] ?? 0.0;
     $changePercent = round($changePercent * 100, 2);
+    $changeColor = ($change >= 0) ? 'green' : 'red';
 
     $headerColor = 'blue';
 
@@ -108,7 +114,7 @@ function outputStockDisplay($symbol, $data)
                 'size' => 4,
                 'align' => 'center',
                 'text' => sprintf('%.2f%%', $changePercent),
-                'color' => 'green',
+                'color' => $changeColor,
                 'background' => 'black',
             ],
         ]

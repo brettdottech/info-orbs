@@ -13,6 +13,12 @@ constexpr Translation t_clockNixie = {
     "Nixie clock", // EN
 };
 
+constexpr Translation t_clockAnalog = {
+    "Analog clock", // EN
+    "Analoguhr", // DE
+    "Horloge analogique" // FR
+};
+
 constexpr Translation t_clockCustom = {
     "Custom clock", // EN
 };

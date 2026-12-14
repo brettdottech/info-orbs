@@ -9,6 +9,9 @@
 class ParqetDataModel {
 public:
     ParqetDataModel();
+    ~ParqetDataModel();
+    ParqetDataModel(const ParqetDataModel &) = delete;
+    ParqetDataModel &operator=(const ParqetDataModel &) = delete;
     void setHoldings(ParqetHoldingDataModel *holdings, int count);
     ParqetHoldingDataModel &getHolding(int index);
     void setChartData(float *chartData, int count);

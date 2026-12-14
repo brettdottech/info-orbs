@@ -19,10 +19,13 @@ public:
     String getName() override;
 
 private:
+    void processResponse(int httpCode, const String &response);
+
     unsigned long m_lastUpdate = 0;
-    unsigned long m_updateDelay = 1000;
+    unsigned long m_updateDelay = 5000;
+    bool m_requestInFlight = false;
     String httpRequestAddress;
-    WebDataModel m_obj[5];
+    WebDataModel m_obj[NUM_SCREENS];
     int32_t m_defaultColor = TFT_WHITE;
     int32_t m_defaultBackground = TFT_BLACK;
 };

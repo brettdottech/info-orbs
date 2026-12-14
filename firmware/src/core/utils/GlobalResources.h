@@ -5,6 +5,7 @@
 #include <freertos/semphr.h>
 
 extern SemaphoreHandle_t taskSemaphore;
+extern SemaphoreHandle_t drawTlsMutex;
 
 void initializeGlobalResources();
 

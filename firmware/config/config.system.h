@@ -81,10 +81,41 @@
     #define NTP_SERVER "pool.ntp.org"
 #endif
 
+// Optional custom hostname (DHCP / router name)
+#ifndef DEVICE_HOSTNAME
+    #define DEVICE_HOSTNAME "" // Blank = InfoOrbs-<MAC6>
+#endif
+
+// Optional HTTP Basic Authentication for the LAN WebPortal
+#ifndef WEBPORTAL_AUTH_ENABLED
+    #define WEBPORTAL_AUTH_ENABLED false
+#endif
+#ifndef WEBPORTAL_USER
+    #define WEBPORTAL_USER "admin"
+#endif
+#ifndef WEBPORTAL_PASSWORD
+    #define WEBPORTAL_PASSWORD ""
+#endif
+#ifndef WEBPORTAL_API_KEY
+    #define WEBPORTAL_API_KEY ""
+#endif
+#ifndef BOOT_SCREEN_MODE
+    #define BOOT_SCREEN_MODE 0 // 0 = Default, 1 = Custom
+#endif
+#ifndef BOOT_SCREEN_DURATION
+    #define BOOT_SCREEN_DURATION 3 // Minimum boot screen display duration in seconds (0-30)
+#endif
+#ifndef BOOT_SHOW_STATUS
+    #define BOOT_SHOW_STATUS false // Show WiFi/loading status on Orbs 4-5 in Custom boot mode
+#endif
+#ifndef WELCOME_TEXT
+    #define WELCOME_TEXT ""
+#endif
+
 // Maximum number of enabled widgets
 // The ESP might run out of memory if this is set too high
 #ifndef MAX_WIDGETS
-    #define MAX_WIDGETS 7
+    #define MAX_WIDGETS 9
 #endif
 
 #ifndef SCREEN_SIZE
@@ -108,7 +139,7 @@
 #define SMOOTH_FONT
 
 #ifndef SPI_FREQUENCY
-    #define SPI_FREQUENCY 27000000
+    #define SPI_FREQUENCY 40000000
 #endif
 
 #ifndef TIMEZONE_API_URL
@@ -125,6 +156,14 @@
 
 #ifndef WIDGET_CYCLE_DELAY
     #define WIDGET_CYCLE_DELAY 0
+#endif
+
+#ifndef DEFAULT_STARTUP_WIDGET
+    #define DEFAULT_STARTUP_WIDGET 0
+#endif
+
+#ifndef DEFAULT_NIGHT_WIDGET
+    #define DEFAULT_NIGHT_WIDGET 0 // 0 = keep current widget, 1..N = enabled widget index + 1
 #endif
 
 #ifndef MAX_RETRIES
@@ -154,8 +193,14 @@
 #ifndef INCLUDE_5ZONE
     #define INCLUDE_5ZONE WIDGET_OFF
 #endif
-#ifndef INCLUDE_MATRIXSCREEN
-    #define INCLUDE_MATRIXSCREEN WIDGET_OFF
+#if defined(INCLUDE_MATRIXSCREEN) && !defined(INCLUDE_AMBIENT)
+    #define INCLUDE_AMBIENT INCLUDE_MATRIXSCREEN
+#endif
+#ifndef INCLUDE_AMBIENT
+    #define INCLUDE_AMBIENT WIDGET_OFF
+#endif
+#ifndef INCLUDE_TIMER
+    #define INCLUDE_TIMER WIDGET_OFF
 #endif
 
 // CLOCK WIDGET SETTINGS
@@ -188,15 +233,19 @@
 #endif
 
 // WEATHER FEEDS
+#define WEATHER_FEED_VISUALCROSSING 0
+#define WEATHER_FEED_OPENWEATHERMAP 1
+#define WEATHER_FEED_TEMPEST 2
 
-#ifndef WEATHER_VISUALCROSSING_FEED
-    #define WEATHER_VISUALCROSSING_FEED true
-#endif
-#ifndef WEATHER_OPENWEATHERMAP_FEED
-    #define WEATHER_OPENWEATHERMAP_FEED false
-#endif
-#ifndef WEATHER_TEMPEST_FEED
-    #define WEATHER_TEMPEST_FEED false
+#ifndef WEATHER_FEED
+    // Backward-compatible fallback for older config.h files using the legacy boolean macros
+    #if defined(WEATHER_OPENWEATHERMAP_FEED) && WEATHER_OPENWEATHERMAP_FEED
+        #define WEATHER_FEED WEATHER_FEED_OPENWEATHERMAP
+    #elif defined(WEATHER_TEMPEST_FEED) && WEATHER_TEMPEST_FEED
+        #define WEATHER_FEED WEATHER_FEED_TEMPEST
+    #else
+        #define WEATHER_FEED WEATHER_FEED_VISUALCROSSING
+    #endif
 #endif
 
 #ifndef WEATHER_VISUALCROSSING_LOCATION
@@ -221,6 +270,9 @@
 
 #ifndef WEATHER_VISUALCROSSING_API_KEY
     #define WEATHER_VISUALCROSSING_API_KEY "XW2RDGD6XK432AF25BNK2A3C7"
+#endif
+#ifndef STOCK_API_KEY
+    #define STOCK_API_KEY "e03fc53524454ab8b65d91b23c669cc5"
 #endif
 #ifndef WEATHER_OPENWEATHERMAP_API_KEY
     #define WEATHER_OPENWEATHERMAP_API_KEY "SOME-KEY-GOES-HERE"

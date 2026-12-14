@@ -41,6 +41,26 @@ public:
     float getDayLow(int num);
     String getDayLow(int8_t num, int8_t digits);
 
+    WeatherDataModel &setDayPrecip(int num, float pct);
+    float getDayPrecip(int num);
+    String getDayPrecipStr(int8_t num);
+
+    WeatherDataModel &setDayWind(int num, float speed, float deg = NaN);
+    float getDayWindSpeed(int num);
+    float getDayWindDeg(int num);
+
+    WeatherDataModel &setWindSpeed(float speed);
+    float getWindSpeed();
+    WeatherDataModel &setWindDeg(float deg);
+    float getWindDeg();
+    bool hasWind();
+
+    WeatherDataModel &setSunrise(time_t sunrise);
+    time_t getSunrise();
+    WeatherDataModel &setSunset(time_t sunset);
+    time_t getSunset();
+    bool hasSunTimes();
+
     bool isChanged();
     WeatherDataModel &setChangedStatus(bool changed);
 
@@ -55,6 +75,14 @@ private:
     String m_daysIcons[3] = {"", "", ""};
     float m_daysHigh[3] = {NaN, NaN, NaN};
     float m_daysLow[3] = {NaN, NaN, NaN};
+    float m_daysPrecip[3] = {NaN, NaN, NaN};
+    float m_daysWindSpeed[3] = {NaN, NaN, NaN};
+    float m_daysWindDeg[3] = {NaN, NaN, NaN};
+
+    float m_windSpeed = NaN;
+    float m_windDeg = NaN;
+    time_t m_sunrise = 0;
+    time_t m_sunset = 0;
 
     bool m_changed = false;
 };

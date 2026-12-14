@@ -2,14 +2,20 @@
 
 // Define the taskSemaphore as a global variable
 SemaphoreHandle_t taskSemaphore = nullptr;
+// Coordinates Core 0 mbedTLS handshakes with Core 1 TFT/OpenFontRender draws so they never overlap
+SemaphoreHandle_t drawTlsMutex = nullptr;
 
 void initializeGlobalResources() {
     // Create the binary semaphore if it hasn't been created yet
     if (!taskSemaphore) {
         taskSemaphore = xSemaphoreCreateBinary();
-
-        // Give the semaphore initially so it can be taken by tasks
-        xSemaphoreGive(taskSemaphore);
+        if (taskSemaphore != nullptr) {
+            // Give the semaphore initially so it can be taken by tasks
+            xSemaphoreGive(taskSemaphore);
+        }
+    }
+    if (!drawTlsMutex) {
+        drawTlsMutex = xSemaphoreCreateMutex();
     }
 }
 

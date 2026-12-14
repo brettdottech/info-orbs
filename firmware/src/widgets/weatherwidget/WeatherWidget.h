@@ -3,15 +3,11 @@
 
 #include "GlobalTime.h"
 #include "WeatherDataModel.h"
+#include "WeatherFeed.h"
 #include "Widget.h"
 #include "config_helper.h"
 #include <TaskManager.h>
 
-#ifdef WEATHER_TEMPEST_FEED
-    #include "feeds/TempestFeed.h"
-#else
-    #include "feeds/VisualCrossingFeed.h"
-#endif
 class WeatherWidget : public Widget {
 public:
     WeatherWidget(ScreenManager &manager, ConfigManager &config);
@@ -19,7 +15,8 @@ public:
     void setup() override;
     void update(bool force = false) override;
     void draw(bool force = false) override;
-    void buttonPressed(uint8_t buttonId, ButtonState state) override;
+    bool isItTimeToDraw() override;
+    bool isItTimeToUpdate() override;
     String getName() override;
 
 private:
@@ -31,12 +28,16 @@ private:
     void singleWeatherDeg(int displayIndex);
     void weatherText(int displayIndex);
     void threeDayWeather(int displayIndex);
+    void drawSunArc(int displayIndex);
+    void drawTempRangeArc(int displayIndex);
+    void drawWindCompass(int displayIndex, int cx, int cy);
     int getClockStamp();
     void configureColors();
     WeatherFeed *createWeatherFeed();
 
     GlobalTime *m_time;
     int8_t m_mode;
+    int m_feedType = WEATHER_FEED;
 
 #ifdef WEATHER_UNITS_METRIC
     int m_weatherUnits = 0;
@@ -69,17 +70,16 @@ private:
     WeatherDataModel model;
     WeatherFeed *weatherFeed;
 
-    const int MODE_HIGHS = 0;
-    const int MODE_LOWS = 1;
-
-#ifndef HIGH_LOW_INTERVAL
-    #define HIGH_LOW_INTERVAL 0
-#endif
-
-    int m_switchinterval = HIGH_LOW_INTERVAL;
-    unsigned long m_prevMillisSwitch = 0;
+    const int MODE_TEMPS = 0;
+    const int MODE_PRECIP = 1;
+    const int MODE_WIND = 2;
+    uint8_t m_dirtyOrbs = 0;
+    bool m_autoCycleForecast = true;
+    int m_forecastCycleSec = 15;
+    unsigned long m_lastModeCycleMs = 0;
 
     WidgetTimer &m_drawTimer;
     WidgetTimer &m_updateTimer;
+    unsigned long m_lastUpdateAttemptMs = 0;
 };
 #endif // WEATHERWIDGET_H

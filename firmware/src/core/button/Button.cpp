@@ -4,73 +4,106 @@
 /**
  * After calling begin() make sure to attach an interrupt handler in main.cpp that will call isrButtonChange()
  */
-Button::Button() : m_lastPinLevelChange(0),
+Button::Button() : m_pin(0),
                    m_pinLevel(RELEASED_LEVEL), m_state(BTN_NOTHING),
-                   m_hasChanged(false) {}
+                   m_hasChanged(false), m_lastPinLevelChange(0) {}
 
 void Button::begin(uint8_t pin) {
     m_pin = pin;
     pinMode(m_pin, BUTTON_MODE);
 }
 
-void Button::isrButtonChange() {
-    if (millis() - m_lastPinLevelChange < DEBOUNCE_TIME) {
+void IRAM_ATTR Button::isrButtonChange() {
+    unsigned long now = millis();
+    portENTER_CRITICAL_ISR(&m_mux);
+    if (now - m_lastPinLevelChange < DEBOUNCE_TIME) {
+        portEXIT_CRITICAL_ISR(&m_mux);
         return;
     }
 
     bool newPinLevel = digitalRead(m_pin);
     if (newPinLevel != m_pinLevel) {
         m_pinLevel = newPinLevel;
-        m_lastPinLevelChange = millis();
+        m_lastPinLevelChange = now;
         if (m_pinLevel == RELEASED_LEVEL) {
             // Button was now released
             // We now check if this was a short, medium or long press
-            if (millis() - m_pressedSince >= VERY_LONG_PRESS_TIME) { // Added very long check
+            unsigned long duration = now - m_pressedSince;
+            if (duration >= VERY_LONG_PRESS_TIME) { // Added very long check
                 m_state = BTN_VERY_LONG;
-            } else if (millis() - m_pressedSince >= LONG_PRESS_TIME) {
+            } else if (duration >= LONG_PRESS_TIME) {
                 m_state = BTN_LONG;
-            } else if (millis() - m_pressedSince >= MEDIUM_PRESS_TIME) {
+            } else if (duration >= MEDIUM_PRESS_TIME) {
                 m_state = BTN_MEDIUM;
             } else {
                 m_state = BTN_SHORT;
             }
+            m_hasChanged = true;
         } else {
-            // Start button press
-            m_pressedSince = millis();
-            m_state = BTN_NOTHING;
+            // Start button press (do not overwrite an unconsumed release event)
+            m_pressedSince = now;
         }
-        m_hasChanged = true;
     }
+    portEXIT_CRITICAL_ISR(&m_mux);
 }
 
 bool Button::has_changed() {
-    if (m_hasChanged == true) {
+    portENTER_CRITICAL(&m_mux);
+    bool changed = m_hasChanged;
+    if (changed) {
         m_hasChanged = false;
-        return true;
     }
-    return false;
+    portEXIT_CRITICAL(&m_mux);
+    return changed;
 }
 
 bool Button::pressedShort() {
-    return (m_state == BTN_SHORT && has_changed());
+    portENTER_CRITICAL(&m_mux);
+    bool matched = (m_hasChanged && m_state == BTN_SHORT);
+    if (matched) {
+        m_hasChanged = false;
+    }
+    portEXIT_CRITICAL(&m_mux);
+    return matched;
 }
 
 bool Button::pressedMedium() {
-    return (m_state == BTN_MEDIUM && has_changed());
+    portENTER_CRITICAL(&m_mux);
+    bool matched = (m_hasChanged && m_state == BTN_MEDIUM);
+    if (matched) {
+        m_hasChanged = false;
+    }
+    portEXIT_CRITICAL(&m_mux);
+    return matched;
 }
 
 bool Button::pressedLong() {
-    return (m_state == BTN_LONG && has_changed());
+    portENTER_CRITICAL(&m_mux);
+    bool matched = (m_hasChanged && m_state == BTN_LONG);
+    if (matched) {
+        m_hasChanged = false;
+    }
+    portEXIT_CRITICAL(&m_mux);
+    return matched;
 }
 
 bool Button::pressedVeryLong() {
-    return (m_state == BTN_VERY_LONG && has_changed());
+    portENTER_CRITICAL(&m_mux);
+    bool matched = (m_hasChanged && m_state == BTN_VERY_LONG);
+    if (matched) {
+        m_hasChanged = false;
+    }
+    portEXIT_CRITICAL(&m_mux);
+    return matched;
 }
 
 ButtonState Button::getState() {
-    if (has_changed()) {
-        return m_state;
-    } else {
-        return BTN_NOTHING;
+    portENTER_CRITICAL(&m_mux);
+    ButtonState state = BTN_NOTHING;
+    if (m_hasChanged) {
+        state = m_state;
+        m_hasChanged = false;
     }
+    portEXIT_CRITICAL(&m_mux);
+    return state;
 }

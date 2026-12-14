@@ -4,6 +4,7 @@
 #include "Utils.h"
 #include "config_helper.h"
 #include "nvs_flash.h"
+#include <ArduinoJson.h>
 #include <ArduinoLog.h>
 
 ConfigManager *ConfigManager::s_instance = nullptr;
@@ -18,7 +19,9 @@ static WiFiManagerParameter s_fieldsetEnd(WEBPORTAL_PARAM_FIELDSET_END);
 static WiFiManagerParameter s_legendStart(WEBPORTAL_PARAM_LEGEND_START);
 static WiFiManagerParameter s_legendEnd(WEBPORTAL_PARAM_LEGEND_END);
 static WiFiManagerParameter s_divStartNonString(WEBPORTAL_PARAM_DIV_START);
+static WiFiManagerParameter s_divStartNonStringRestart(WEBPORTAL_PARAM_DIV_START_RESTART);
 static WiFiManagerParameter s_divStartString(WEBPORTAL_PARAM_DIV_STRING_START);
+static WiFiManagerParameter s_divStartStringRestart(WEBPORTAL_PARAM_DIV_STRING_START_RESTART);
 static WiFiManagerParameter s_divEnd(WEBPORTAL_PARAM_DIV_END);
 static WiFiManagerParameter s_toggleAdvanced(WEBPORTAL_PARAM_TOGGLE_ADVANCED);
 static WiFiManagerParameter s_spanAdvancedStart(WEBPORTAL_PARAM_SPAN_ADVANCED_START);
@@ -53,7 +56,14 @@ ConfigManager::ConfigManager(WiFiManager &wm) : m_wm(wm) {
 
 ConfigManager::~ConfigManager() {
     for (auto &param : m_parameters) {
-        delete param.parameter;
+        if (param.type == ParamType::ComboBox) {
+            delete static_cast<ComboBoxParameter *>(param.parameter);
+        } else {
+            delete param.parameter;
+        }
+    }
+    for (auto *legend : m_legendParameters) {
+        delete legend;
     }
     m_preferences.end();
 }
@@ -69,42 +79,51 @@ void ConfigManager::setupWebPortal() {
     // Setup custom styles for params
     m_wm.addParameter(&s_styleBlock);
     m_wm.addParameter(&s_pageStart);
-    char lastSection[30] = {0};
+    std::string lastSection;
     bool advancedOpen = false;
     for (auto &param : m_parameters) {
 #ifdef CM_DEBUG
         Log.traceln("Adding WebPortal parameter: %s, %s", param.section, param.variableName);
 #endif
-        if (strcmp(lastSection, param.section) != 0) {
+        if (lastSection != param.section) {
             Log.infoln("New config section: %s", param.section);
             if (advancedOpen) {
                 // close advanced params span
                 m_wm.addParameter(&s_spanEnd);
                 advancedOpen = false;
             }
-            if (lastSection[0] != '\0') {
+            if (!lastSection.empty()) {
                 // close previous section
                 m_wm.addParameter(&s_fieldsetEnd);
             }
             m_wm.addParameter(&s_fieldsetStart);
             WiFiManagerParameter *legend = new WiFiManagerParameter(param.section);
+            m_legendParameters.push_back(legend);
             m_wm.addParameter(&s_legendStart);
             m_wm.addParameter(legend);
             m_wm.addParameter(&s_legendEnd);
-            strcpy(lastSection, param.section);
+            lastSection = param.section;
         }
         if (param.advanced && !advancedOpen) {
             // add advanced toggle
             m_wm.addParameter(&s_toggleAdvanced);
             m_wm.addParameter(&s_spanAdvancedStart);
             advancedOpen = true;
+        } else if (!param.advanced && advancedOpen) {
+            // close advanced params span before emitting a non-advanced param
+            m_wm.addParameter(&s_spanEnd);
+            advancedOpen = false;
         }
         // different divs for StringParameter and the rest, StringParameter should be in two lines, the rest in one
-        m_wm.addParameter(param.type == ParamType::String ? &s_divStartString : &s_divStartNonString);
+        if (param.type == ParamType::String) {
+            m_wm.addParameter(param.requiresRestart ? &s_divStartStringRestart : &s_divStartString);
+        } else {
+            m_wm.addParameter(param.requiresRestart ? &s_divStartNonStringRestart : &s_divStartNonString);
+        }
         m_wm.addParameter(param.parameter);
         m_wm.addParameter(&s_divEnd);
     }
-    if (lastSection[0] != '\0') {
+    if (!lastSection.empty()) {
         // At least one section was created (should always be true...)
         if (advancedOpen) {
             // close advanced params span
@@ -118,6 +137,14 @@ void ConfigManager::setupWebPortal() {
     m_wm.addParameter(&s_pageEnd);
 
     m_wm.setSaveParamsCallback([this]() {
+        if (!m_wm.server) {
+            Log.warningln("WebPortal server not available when saving params.");
+            return;
+        }
+        if (m_wm.server->method() != HTTP_POST) {
+            Log.warningln("Rejected non-POST /paramsave request.");
+            return;
+        }
         int count = m_wm.server->args();
 #ifdef CM_DEBUG
         Log.traceln("Variables saved in WebPortal");
@@ -126,20 +153,36 @@ void ConfigManager::setupWebPortal() {
         }
 #endif
         if (count > 0) {
-            saveAllConfigs();
-            Log.infoln("%d config values saved.", count);
-            // Restart to apply new config
-            m_requiresRestart = true;
+            bool restartNeeded = saveAllConfigs();
+            Log.infoln("%d config values processed (restart=%s).", count, restartNeeded ? "yes" : "no");
+            if (restartNeeded) {
+                m_requiresRestart = true;
+            }
         } else {
             Log.infoln("No config values to save found. Skipping.");
         }
     });
 }
 
-void ConfigManager::saveAllConfigs() {
+bool ConfigManager::saveAllConfigs() {
+    bool restartRequired = false;
     for (auto &param : m_parameters) {
-        param.saveCallback(); // Save variables to preferences
-        triggerChangeCallbacks(param.section, param.variableName); // Notify listeners
+        bool changed = param.saveCallback(); // Save variables to preferences
+        if (changed) {
+            triggerChangeCallbacks(param.section, param.variableName); // Notify listeners
+            if (param.requiresRestart) {
+                restartRequired = true;
+            }
+        }
+    }
+    return restartRequired;
+}
+
+void ConfigManager::setLiveUpdatable(const char *section, const char *varName) {
+    for (auto &param : m_parameters) {
+        if (strcmp(param.section, section) == 0 && strcmp(param.variableName, varName) == 0) {
+            param.requiresRestart = false;
+        }
     }
 }
 
@@ -165,7 +208,7 @@ void ConfigManager::triggerChangeCallbacks(const char *section, const char *varN
 }
 
 template <typename T, typename ParameterType, typename... Args>
-void ConfigManager::addConfig(ParamType paramType, const char *section, const char *varName, T *var, const char *description, uint8_t length, bool advanced,
+void ConfigManager::addConfig(ParamType paramType, const char *section, const char *varName, T *var, const char *description, int length, bool advanced,
                               std::function<void(T &)> loadFromPreferences, std::function<void(ParameterType *, T &)> setParameterValue, std::function<void(T &)> saveToPreferences,
                               Args... args) {
 
@@ -173,30 +216,53 @@ void ConfigManager::addConfig(ParamType paramType, const char *section, const ch
     loadFromPreferences(*var);
 
 #ifdef CM_DEBUG
-    Log.traceln("%s loaded %d (@%p)", varName, *var, var);
+    Log.traceln("%s loaded", varName);
 #endif
 
     // Create parameter with additional arguments if needed
     ParameterType *param = new ParameterType(varName, description, args..., *var, length);
 
-    auto saveLambda = [this, section, varName, var, param, setParameterValue, saveToPreferences]() {
+    auto saveLambda = [this, section, varName, var, param, setParameterValue, saveToPreferences]() -> bool {
+        T previousValue = *var;
         // Set parameter value
         setParameterValue(param, *var);
+        bool changed = (*var != previousValue);
         // Save to preferences
-        saveToPreferences(*var);
+        if (changed) {
+            saveToPreferences(*var);
 #ifdef CM_DEBUG
-        // Debugging output
-        Log.traceln("%s saved %d (@%p)", varName, *var, var);
+            Log.traceln("%s saved (changed)", varName);
 #endif
+        }
+        return changed;
     };
 
-    m_parameters.push_back({param, paramType, section, varName, advanced, saveLambda});
+    Parameter entry{param, paramType, section, varName, advanced, static_cast<void *>(var), true, saveLambda};
+    auto insertPos = m_parameters.end();
+    bool inSection = false;
+    for (auto it = m_parameters.begin(); it != m_parameters.end(); ++it) {
+        if (strcmp(it->section, section) == 0) {
+            inSection = true;
+            if (!advanced && it->advanced) {
+                insertPos = it;
+                break;
+            }
+            insertPos = it + 1;
+        } else if (inSection) {
+            break;
+        }
+    }
+    m_parameters.insert(insertPos, std::move(entry));
 }
 
 void ConfigManager::addConfigString(const char *section, const char *varName, std::string *var, const size_t length, const char *description, const bool advanced) {
     addConfig<std::string, StringParameter>(
         ParamType::String, section, varName, var, description, length, advanced,
-        [this, varName](std::string &var) { var = m_preferences.getString(varName, var.c_str()).c_str(); },
+        [this, varName](std::string &var) {
+            if (m_preferences.isKey(varName)) {
+                var = m_preferences.getString(varName, var.c_str()).c_str();
+            }
+        },
         [](StringParameter *param, std::string &var) { var = param->getValue(); },
         [this, varName](std::string &var) { m_preferences.putString(varName, var.c_str()); });
 }
@@ -269,7 +335,17 @@ void ConfigManager::addConfigComboBox(const char *section, const char *varName, 
 }
 
 std::string ConfigManager::getConfigString(const char *varName, const std::string &defaultValue) {
+    if (!m_preferences.isKey(varName)) {
+        return defaultValue;
+    }
     return m_preferences.getString(varName, defaultValue.c_str()).c_str();
+}
+
+void ConfigManager::putConfigString(const char *varName, const std::string &value) {
+    if (!varName) {
+        return;
+    }
+    m_preferences.putString(varName, value.c_str());
 }
 
 bool ConfigManager::getConfigBool(const char *varName, const bool defaultValue) {
@@ -292,4 +368,116 @@ void ConfigManager::addOnChangeCallback(
 void ConfigManager::addOnChangeCallback(
     const char *section, const std::function<void(const char *section, const char *varName)> &callback) {
     m_changeCallbacks[section].push_back(callback);
+}
+
+String ConfigManager::exportJson(bool excludeAuth) const {
+    JsonDocument doc;
+    doc["format"] = "info-orbs-config";
+    doc["version"] = 1;
+    JsonObject cfg = doc["config"].to<JsonObject>();
+
+    for (const auto &param : m_parameters) {
+        if (!param.variableName || !param.valuePtr) {
+            continue;
+        }
+        if (excludeAuth && param.section && strcmp(param.section, "Auth") == 0) {
+            continue;
+        }
+        switch (param.type) {
+        case ParamType::String:
+            cfg[param.variableName] = static_cast<const std::string *>(param.valuePtr)->c_str();
+            break;
+        case ParamType::Int:
+        case ParamType::Color:
+        case ParamType::ComboBox:
+            cfg[param.variableName] = *static_cast<const int *>(param.valuePtr);
+            break;
+        case ParamType::Bool:
+            cfg[param.variableName] = *static_cast<const bool *>(param.valuePtr);
+            break;
+        case ParamType::Float:
+            cfg[param.variableName] = *static_cast<const float *>(param.valuePtr);
+            break;
+        }
+    }
+
+    String output;
+    serializeJsonPretty(doc, output);
+    return output;
+}
+
+bool ConfigManager::importJson(const String &json, int &appliedCount, String &errorMsg, bool excludeAuth) {
+    appliedCount = 0;
+    JsonDocument doc;
+    DeserializationError err = deserializeJson(doc, json);
+    if (err) {
+        errorMsg = String("Invalid JSON: ") + err.c_str();
+        return false;
+    }
+
+    JsonObjectConst cfg;
+    if (doc["config"].is<JsonObjectConst>()) {
+        cfg = doc["config"].as<JsonObjectConst>();
+    } else if (doc.is<JsonObjectConst>()) {
+        cfg = doc.as<JsonObjectConst>();
+    } else {
+        errorMsg = "JSON root must be an object";
+        return false;
+    }
+
+    for (auto &param : m_parameters) {
+        if (!param.variableName || !param.valuePtr) {
+            continue;
+        }
+        if (excludeAuth && param.section && strcmp(param.section, "Auth") == 0) {
+            continue;
+        }
+        JsonVariantConst val = cfg[param.variableName];
+        if (val.isNull()) {
+            continue;
+        }
+
+        switch (param.type) {
+        case ParamType::String: {
+            String strVal = val.as<String>();
+            *static_cast<std::string *>(param.valuePtr) = strVal.c_str();
+            m_preferences.putString(param.variableName, strVal.c_str());
+            appliedCount++;
+            break;
+        }
+        case ParamType::Int:
+        case ParamType::Color:
+        case ParamType::ComboBox: {
+            int intVal = val.as<int>();
+            *static_cast<int *>(param.valuePtr) = intVal;
+            m_preferences.putInt(param.variableName, intVal);
+            appliedCount++;
+            break;
+        }
+        case ParamType::Bool: {
+            bool boolVal = val.as<bool>();
+            *static_cast<bool *>(param.valuePtr) = boolVal;
+            m_preferences.putBool(param.variableName, boolVal);
+            appliedCount++;
+            break;
+        }
+        case ParamType::Float: {
+            float floatVal = val.as<float>();
+            *static_cast<float *>(param.valuePtr) = floatVal;
+            m_preferences.putFloat(param.variableName, floatVal);
+            appliedCount++;
+            break;
+        }
+        }
+        triggerChangeCallbacks(param.section, param.variableName);
+    }
+
+    if (appliedCount == 0) {
+        errorMsg = "No matching configuration keys found in backup";
+        return false;
+    }
+
+    Log.infoln("Restored %d configuration values from JSON backup", appliedCount);
+    m_requiresRestart = true;
+    return true;
 }

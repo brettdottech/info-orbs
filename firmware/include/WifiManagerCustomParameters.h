@@ -3,6 +3,7 @@
 
 #include "OrbsWiFiManager.h"
 #include "Utils.h"
+#include <vector>
 
 const char checkboxHtml[] = "type='checkbox'";
 const char checkboxHtmlChecked[] = "type='checkbox' checked";
@@ -12,7 +13,7 @@ const char numberHtml[] = "type='number'";
 class StringParameter : public WiFiManagerParameter {
     using WiFiManagerParameter::getValue; // make parent function private
 public:
-    StringParameter(const char *id, const char *placeholder, std::string value, const uint8_t length = 30)
+    StringParameter(const char *id, const char *placeholder, std::string value, const int length = 30)
         : WiFiManagerParameter(id, placeholder, value.c_str(), length) {
     }
 
@@ -56,7 +57,9 @@ public:
 
     bool getValue(WiFiManager &wm) {
         // If the checkbox is selected, the call to "/paramsave" will have an argument with our id
-        return wm.server->hasArg(_id);
+        bool checked = wm.server && wm.server->hasArg(_id);
+        _customHTML = checked ? checkboxHtmlChecked : checkboxHtml;
+        return checked;
     }
 };
 
@@ -75,16 +78,19 @@ public:
 class ComboBoxParameter : public WiFiManagerParameter {
     using WiFiManagerParameter::getValue; // make parent function private
 public:
-    ComboBoxParameter(const char *id, const char *placeholder, String options[], int numOptions, int value, const uint8_t length = 0) {
-        String html = "<label for='" + String(id) + "'>" + String(placeholder) + "</label><br/><select id='" + String(id) + "' name='" + String(id) + "'>";
+    ComboBoxParameter(const char *id, const char *placeholder, String options[], int numOptions, int value, const uint8_t length = 0)
+        : m_id(id), m_placeholder(placeholder) {
+        m_options.reserve(numOptions > 0 ? numOptions : 0);
         for (int i = 0; i < numOptions; i++) {
-            html += "<option value='" + String(i) + "'" + (value == i ? " selected>" : ">") + options[i] + "</option>";
+            m_options.push_back(options[i]);
         }
-        html += "</select>";
-        htmlBuffer = Utils::createConstCharBuffer(html.c_str());
+        rebuildHtml(value);
         // Set id as label here, otherwise WifiMgr will show an input
         init(NULL, id, nullptr, 0, htmlBuffer, WFM_LABEL_AFTER);
     }
+
+    ComboBoxParameter(const ComboBoxParameter &) = delete;
+    ComboBoxParameter &operator=(const ComboBoxParameter &) = delete;
 
     ~ComboBoxParameter() {
         // cleanup memory
@@ -93,16 +99,30 @@ public:
 
     int getValue(WiFiManager &wm) {
         // The combobox will return its value via "/paramsave" argument
-        if (wm.server->hasArg(_label)) {
-            String arg = wm.server->arg(_label);
-            return arg.toInt();
+        int val = 0;
+        if (wm.server && wm.server->hasArg(_label)) {
+            val = wm.server->arg(_label).toInt();
         }
-        // Fallback to 0
-        return 0;
+        rebuildHtml(val);
+        return val;
     }
 
 private:
-    const char *htmlBuffer;
+    void rebuildHtml(int value) {
+        delete[] htmlBuffer;
+        String html = "<label for='" + m_id + "'>" + m_placeholder + "</label><br/><select id='" + m_id + "' name='" + m_id + "'>";
+        for (size_t i = 0; i < m_options.size(); i++) {
+            html += "<option value='" + String(i) + "'" + (value == static_cast<int>(i) ? " selected>" : ">") + m_options[i] + "</option>";
+        }
+        html += "</select>";
+        htmlBuffer = Utils::createConstCharBuffer(html.c_str());
+        _customHTML = htmlBuffer;
+    }
+
+    String m_id;
+    String m_placeholder;
+    std::vector<String> m_options;
+    const char *htmlBuffer = nullptr;
 };
 
 class FloatParameter : public WiFiManagerParameter {
