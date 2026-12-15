@@ -3,6 +3,7 @@
 
 #include "OrbsWiFiManagerConfig.h"
 #include <WiFiManager.h>
+#include <esp_task_wdt.h>
 
 /**
  * We override WiFiManager in order to enable "_showBack" (show back buttons on WebPortal pages).
@@ -56,14 +57,53 @@ public:
         }
         handleRequest();
 
+        WiFiClient client = server->client();
+        client.setNoDelay(true);
         server->setContentLength(CONTENT_LENGTH_UNKNOWN);
         server->send(200, "text/html", "");
+
+        auto sendChunkSafe = [&](const String &s) -> bool {
+            if (s.isEmpty()) {
+                return true;
+            }
+            if (!client.connected()) {
+                return false;
+            }
+            char hdr[16];
+            int hlen = snprintf(hdr, sizeof(hdr), "%x\r\n", static_cast<unsigned int>(s.length()));
+            if (hlen <= 0 || client.write(reinterpret_cast<const uint8_t *>(hdr), static_cast<size_t>(hlen)) == 0) {
+                client.stop();
+                return false;
+            }
+            size_t offset = 0;
+            const uint8_t *buf = reinterpret_cast<const uint8_t *>(s.c_str());
+            size_t len = s.length();
+            while (offset < len) {
+                if (!client.connected()) {
+                    return false;
+                }
+                size_t n = (len - offset > 2920) ? 2920 : (len - offset);
+                size_t written = client.write(buf + offset, n);
+                if (written == 0) {
+                    client.stop();
+                    return false;
+                }
+                offset += written;
+                esp_task_wdt_reset();
+            }
+            if (client.write(reinterpret_cast<const uint8_t *>("\r\n"), 2) == 0) {
+                client.stop();
+                return false;
+            }
+            return true;
+        };
 
         String head = getHTTPHead(FPSTR(S_titleparam));
         String formStart = FPSTR(HTTP_FORM_START);
         formStart.replace(FPSTR(T_v), F("paramsave"));
-        server->sendContent(head);
-        server->sendContent(formStart);
+        if (!sendChunkSafe(head) || !sendChunkSafe(formStart)) {
+            return;
+        }
 
         if (_paramsCount > 0) {
             String tpl = FPSTR(HTTP_FORM_LABEL);
@@ -125,12 +165,14 @@ public:
 
                 chunk += pitem;
                 if (chunk.length() >= 1536) {
-                    server->sendContent(chunk);
+                    if (!sendChunkSafe(chunk)) {
+                        return;
+                    }
                     chunk = "";
                 }
             }
-            if (chunk.length() > 0) {
-                server->sendContent(chunk);
+            if (chunk.length() > 0 && !sendChunkSafe(chunk)) {
+                return;
             }
         }
 
@@ -140,8 +182,10 @@ public:
         }
         reportStatus(tail);
         tail += FPSTR(HTTP_END);
-        server->sendContent(tail);
-        server->sendContent("");
+        if (!sendChunkSafe(tail)) {
+            return;
+        }
+        client.write(reinterpret_cast<const uint8_t *>("0\r\n\r\n"), 5);
     }
 };
 

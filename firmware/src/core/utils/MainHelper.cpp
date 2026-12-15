@@ -195,7 +195,7 @@ static constexpr const char *kRebootHistoryPath = "/reboot_history.json";
 static constexpr size_t MAX_REBOOT_HISTORY = 10;
 static constexpr uint32_t RTC_TELEM_MAGIC = 0x494F5242UL; // "IORB"
 static constexpr uint32_t RTC_PANIC_MAGIC = 0x50414E43UL; // "PANC"
-static constexpr size_t MAX_PANIC_BT = 6;
+static constexpr size_t MAX_PANIC_BT = 12;
 
 struct RtcBootTelemetry {
     uint32_t magic;
@@ -1295,9 +1295,39 @@ void MainHelper::handleEndpointButton() {
     s_wifiManager->server->send(400, "application/json", "{\"ok\":false,\"error\":\"Invalid button or state\"}");
 }
 
+// Write a buffer in 2920-byte (2x MSS) chunks with TCP_NODELAY, aborting immediately
+// on disconnect/EAGAIN stall so a dropped weak-WiFi client can never block Core 1 past TASK_WDT.
+static bool writeAllSafe(WiFiClient &client, const char *data, size_t len) {
+    constexpr size_t kChunk = 2920;
+    size_t offset = 0;
+    while (offset < len) {
+        if (!client.connected()) {
+            return false;
+        }
+        size_t n = min(kChunk, len - offset);
+        size_t written = client.write(reinterpret_cast<const uint8_t *>(data + offset), n);
+        if (written == 0) {
+            client.stop();
+            return false;
+        }
+        offset += written;
+        MainHelper::watchdogReset();
+    }
+    return true;
+}
+
+static void sendProgmemSafe(const char *contentType, const char *data) {
+    size_t total = strlen(data);
+    WiFiClient client = s_wifiManager->server->client();
+    client.setNoDelay(true);
+    s_wifiManager->server->setContentLength(total);
+    s_wifiManager->server->send(200, contentType, "");
+    writeAllSafe(client, data, total);
+}
+
 static void sendTemplateChunked(const char *tmpl, const char *const *keys, const String *vals, size_t count) {
-    s_wifiManager->server->setContentLength(CONTENT_LENGTH_UNKNOWN);
-    s_wifiManager->server->send(200, "text/html", "");
+    // Pass 1: compute exact Content-Length (zero heap allocation, avoids chunked-encoding Nagle stalls)
+    size_t total = 0;
     const char *p = tmpl;
     while (*p != '\0') {
         const char *hit = nullptr;
@@ -1310,18 +1340,42 @@ static void sendTemplateChunked(const char *tmpl, const char *const *keys, const
             }
         }
         if (!hit) {
-            s_wifiManager->server->sendContent_P(p);
+            total += strlen(p);
             break;
         }
-        if (hit > p) {
-            s_wifiManager->server->sendContent(p, static_cast<size_t>(hit - p));
+        total += static_cast<size_t>(hit - p) + vals[hitIdx].length();
+        p = hit + strlen(keys[hitIdx]);
+    }
+
+    WiFiClient client = s_wifiManager->server->client();
+    client.setNoDelay(true);
+    s_wifiManager->server->setContentLength(total);
+    s_wifiManager->server->send(200, "text/html", "");
+
+    // Pass 2: stream segments directly from flash
+    p = tmpl;
+    while (*p != '\0') {
+        const char *hit = nullptr;
+        size_t hitIdx = 0;
+        for (size_t i = 0; i < count; i++) {
+            const char *found = strstr(p, keys[i]);
+            if (found && (!hit || found < hit)) {
+                hit = found;
+                hitIdx = i;
+            }
         }
-        if (!vals[hitIdx].isEmpty()) {
-            s_wifiManager->server->sendContent(vals[hitIdx]);
+        if (!hit) {
+            writeAllSafe(client, p, strlen(p));
+            break;
+        }
+        if (hit > p && !writeAllSafe(client, p, static_cast<size_t>(hit - p))) {
+            return;
+        }
+        if (!vals[hitIdx].isEmpty() && !writeAllSafe(client, vals[hitIdx].c_str(), vals[hitIdx].length())) {
+            return;
         }
         p = hit + strlen(keys[hitIdx]);
     }
-    s_wifiManager->server->sendContent("");
 }
 
 // Show Controls page (Widget Switcher + Button Simulator)
@@ -1801,11 +1855,11 @@ void MainHelper::handleEndpointRebootsClear() {
 }
 
 void MainHelper::handleEndpointStatus() {
-    s_wifiManager->server->send_P(200, "text/html", WEB_HTML_STATUS);
+    sendProgmemSafe("text/html", WEB_HTML_STATUS);
 }
 
 void MainHelper::handleEndpointBackup() {
-    s_wifiManager->server->send_P(200, "text/html", WEB_HTML_BACKUP);
+    sendProgmemSafe("text/html", WEB_HTML_BACKUP);
 }
 
 void MainHelper::handleEndpointBackupExport() {
@@ -2551,11 +2605,11 @@ void MainHelper::setupWebPortalEndpoints() {
     });
     s_wifiManager->server->on("/param.css", HTTP_GET, [] {
         s_wifiManager->server->sendHeader("Cache-Control", "public, max-age=3600");
-        s_wifiManager->server->send_P(200, "text/css", WEB_CSS_PARAM);
+        sendProgmemSafe("text/css", WEB_CSS_PARAM);
     });
     s_wifiManager->server->on("/param.js", HTTP_GET, [] {
         s_wifiManager->server->sendHeader("Cache-Control", "public, max-age=3600");
-        s_wifiManager->server->send_P(200, "application/javascript", WEB_JS_PARAM);
+        sendProgmemSafe("application/javascript", WEB_JS_PARAM);
     });
     s_wifiManager->server->on("/manifest.json", HTTP_GET, [] {
         s_wifiManager->server->sendHeader("Cache-Control", "public, max-age=86400");
