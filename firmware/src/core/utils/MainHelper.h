@@ -102,6 +102,8 @@ public:
     static void handleEndpointButtons();
     static void handleEndpointWidget();
     static void handleEndpointLock();
+    static void handleEndpointBrightness();
+    static void handleEndpointSleep();
     static void handleEndpointListFiles();
     static void handleEndpointUploadFile();
     static void handleEndpointDeleteFile();

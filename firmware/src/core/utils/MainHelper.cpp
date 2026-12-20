@@ -1399,9 +1399,15 @@ void MainHelper::handleEndpointButtons() {
     btnJson.replace("<", "\\u003c");
     btnJson.replace(">", "\\u003e");
 
-    static const char *const kKeys[4] = {"{{WIDGET_BUTTONS}}", "{{BUTTON_LABELS_JSON}}", "{{WIDGET_LOCKED}}", "{{AUTO_CYCLE_ENABLED}}"};
-    const String vals[4] = {widgetBtns, btnJson, s_widgetLocked ? "true" : "false", s_widgetAutoCycle ? "true" : "false"};
-    sendTemplateChunked(WEB_HTML_CONTROLS, kKeys, vals, 4);
+    static const char *const kKeys[6] = {"{{WIDGET_BUTTONS}}", "{{BUTTON_LABELS_JSON}}", "{{WIDGET_LOCKED}}", "{{AUTO_CYCLE_ENABLED}}", "{{BRIGHTNESS}}", "{{DISPLAY_SLEEPING}}"};
+    const String vals[6] = {
+        widgetBtns,
+        btnJson,
+        s_widgetLocked ? "true" : "false",
+        s_widgetAutoCycle ? "true" : "false",
+        String(s_screenManager ? s_screenManager->getBrightness() : static_cast<uint8_t>(constrain(s_tftBrightness, 0, 255))),
+        s_displaySleeping ? "true" : "false"};
+    sendTemplateChunked(WEB_HTML_CONTROLS, kKeys, vals, 6);
 }
 
 void MainHelper::handleEndpointLock() {
@@ -1422,6 +1428,96 @@ void MainHelper::handleEndpointLock() {
     doc["ok"] = true;
     doc["locked"] = s_widgetLocked;
     doc["auto_cycle"] = s_widgetAutoCycle;
+    fillButtonLabels(doc["buttons"].to<JsonObject>(), s_widgetSet ? s_widgetSet->getCurrent() : nullptr);
+    String out;
+    serializeJson(doc, out);
+    s_wifiManager->server->send(200, "application/json", out);
+}
+
+void MainHelper::handleEndpointBrightness() {
+    if (!s_wifiManager->server->hasArg("value")) {
+        s_wifiManager->server->send(400, "application/json", "{\"ok\":false,\"error\":\"Missing value\"}");
+        return;
+    }
+    int val = constrain(s_wifiManager->server->arg("value").toInt(), 0, 255);
+    bool save = false;
+    if (s_wifiManager->server->hasArg("save")) {
+        String saveArg = s_wifiManager->server->arg("save");
+        saveArg.toLowerCase();
+        save = (saveArg == "1" || saveArg == "true");
+    }
+
+    if (s_isInNightMode) {
+        s_dimBrightness = val;
+        if (save && s_configManager) {
+            s_configManager->putConfigInt("dimBrightness", val);
+        }
+    } else {
+        s_tftBrightness = val;
+        if (save && s_configManager) {
+            s_configManager->putConfigInt("tftBrightness", val);
+        }
+    }
+
+    if (!s_displaySleeping && !s_hudActive && s_screenManager) {
+        if (s_screenManager->setBrightness(static_cast<uint8_t>(val)) && s_widgetSet) {
+            s_widgetSet->setClearScreensOnDrawCurrent();
+            if (Widget *cur = s_widgetSet->getCurrent()) {
+                cur->requestDraw();
+            }
+        }
+    }
+
+    JsonDocument doc;
+    doc["ok"] = true;
+    doc["brightness"] = s_screenManager ? s_screenManager->getBrightness() : static_cast<uint8_t>(val);
+    doc["sleeping"] = s_displaySleeping;
+    doc["night_active"] = s_isInNightMode;
+    doc["saved"] = save;
+    fillButtonLabels(doc["buttons"].to<JsonObject>(), s_widgetSet ? s_widgetSet->getCurrent() : nullptr);
+    String out;
+    serializeJson(doc, out);
+    s_wifiManager->server->send(200, "application/json", out);
+}
+
+void MainHelper::handleEndpointSleep() {
+    bool targetSleep = !s_displaySleeping;
+    if (s_wifiManager->server->hasArg("state")) {
+        String st = s_wifiManager->server->arg("state");
+        st.toLowerCase();
+        if (st == "1" || st == "true" || st == "sleep" || st == "on") {
+            targetSleep = true;
+        } else if (st == "0" || st == "false" || st == "wake" || st == "off") {
+            targetSleep = false;
+        }
+    }
+
+    if (targetSleep) {
+        Log.noticeln("Portal -> Sleeping displays");
+        s_displaySleeping = true;
+        s_hudActive = false;
+        s_hudBrightEdit = false;
+        s_hudInfoView = false;
+        if (s_screenManager) {
+            s_screenManager->fillAllScreens(TFT_BLACK);
+        }
+    } else {
+        Log.noticeln("Portal -> Waking displays");
+        s_displaySleeping = false;
+        s_widgetCycleDelayPrev = millis();
+        if (s_widgetSet) {
+            s_widgetSet->setClearScreensOnDrawCurrent();
+            if (Widget *cur = s_widgetSet->getCurrent()) {
+                cur->requestDraw();
+            }
+        }
+    }
+
+    JsonDocument doc;
+    doc["ok"] = true;
+    doc["brightness"] = s_screenManager ? s_screenManager->getBrightness() : static_cast<uint8_t>(constrain(s_tftBrightness, 0, 255));
+    doc["sleeping"] = s_displaySleeping;
+    doc["night_active"] = s_isInNightMode;
     fillButtonLabels(doc["buttons"].to<JsonObject>(), s_widgetSet ? s_widgetSet->getCurrent() : nullptr);
     String out;
     serializeJson(doc, out);
@@ -1796,6 +1892,7 @@ void MainHelper::handleEndpointStatusJson() {
     Widget *cur = s_widgetSet ? s_widgetSet->getCurrent() : nullptr;
     display["active_widget"] = cur ? cur->getName() : String("None");
     display["brightness"] = s_screenManager ? s_screenManager->getBrightness() : 0;
+    display["sleeping"] = s_displaySleeping;
     display["night_mode"] = s_nightMode;
     display["night_active"] = s_isInNightMode;
     display["night_schedule"] = (s_nightSchedule == 1) ? "sun" : "fixed";
@@ -2562,7 +2659,7 @@ namespace {
                    uri == "/controls/state.json" ||
                    uri == "/diagnostics.json" || uri == "/diagnostics/reboots/clear" || uri == "/logs.txt" ||
                    uri == "/logs/level" || uri == "/logs/clear" ||
-                   uri == "/auth/status" || uri == "/notify" || uri == "/brightness";
+                   uri == "/auth/status" || uri == "/notify" || uri == "/brightness" || uri == "/sleep";
         }
 
         static bool equalsConstantTime(const String &a, const std::string &b) {
@@ -2680,6 +2777,8 @@ void MainHelper::setupWebPortalEndpoints() {
         doc["active_widget"] = cur ? cur->getName() : String("None");
         doc["widget_locked"] = s_widgetLocked;
         doc["auto_cycle"] = s_widgetAutoCycle;
+        doc["brightness"] = s_screenManager ? s_screenManager->getBrightness() : static_cast<uint8_t>(constrain(s_tftBrightness, 0, 255));
+        doc["sleeping"] = s_displaySleeping;
         fillButtonLabels(doc["buttons"].to<JsonObject>(), cur);
         String out;
         serializeJson(doc, out);
@@ -2687,6 +2786,8 @@ void MainHelper::setupWebPortalEndpoints() {
     });
     s_wifiManager->server->on("/widget", HTTP_POST, handleEndpointWidget);
     s_wifiManager->server->on("/lock", HTTP_POST, handleEndpointLock);
+    s_wifiManager->server->on("/brightness", HTTP_POST, handleEndpointBrightness);
+    s_wifiManager->server->on("/sleep", HTTP_POST, handleEndpointSleep);
     s_wifiManager->server->on("/diagnostics", HTTP_GET, handleEndpointStatus);
     s_wifiManager->server->on("/diagnostics.json", HTTP_GET, handleEndpointStatusJson);
     s_wifiManager->server->on("/diagnostics/reboots/clear", HTTP_POST, handleEndpointRebootsClear);

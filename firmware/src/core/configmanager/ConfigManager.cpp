@@ -348,6 +348,13 @@ void ConfigManager::putConfigString(const char *varName, const std::string &valu
     m_preferences.putString(varName, value.c_str());
 }
 
+void ConfigManager::putConfigInt(const char *varName, int value) {
+    if (!varName) {
+        return;
+    }
+    m_preferences.putInt(varName, value);
+}
+
 bool ConfigManager::getConfigBool(const char *varName, const bool defaultValue) {
     return m_preferences.getBool(varName, defaultValue);
 }

@@ -18,6 +18,12 @@
     .lock-wrap { margin-top: 10px; }
     #lockBtn.locked { background: #d9822b; color: #fff; font-weight: 600; }
     #lockBtn.locked:hover { background: #c27120; }
+    .bright-row { display: flex; align-items: center; gap: 10px; margin-bottom: 10px; }
+    #brightSlider { flex: 1; accent-color: #1fa3ec; cursor: pointer; margin: 0; }
+    #saveBrightBtn { width: auto; padding: 7px 14px; font-size: 13px; margin: 0; }
+    #brightVal { color: #ccc; font-size: 13px; font-weight: 400; float: right; }
+    #sleepBtn.sleeping { background: #d9822b; color: #fff; font-weight: 600; }
+    #sleepBtn.sleeping:hover { background: #c27120; }
   </style>
 </head>
 <body>
@@ -28,6 +34,14 @@
     <div class="lock-wrap">
       <button id="lockBtn" class="sec" onclick="toggleLock()">Pin Current View</button>
     </div>
+  </div>
+  <div class="card">
+    <h3>Display <span id="brightVal"></span></h3>
+    <div class="bright-row">
+      <input type="range" id="brightSlider" min="0" max="255" value="{{BRIGHTNESS}}" oninput="onBrightInput(this.value)" onchange="onBrightChange(this.value)">
+      <button id="saveBrightBtn" class="sec" onclick="saveBrightness()">Save</button>
+    </div>
+    <button id="sleepBtn" class="sec" onclick="toggleSleep()">Sleep Screens (Blank Display)</button>
   </div>
   <div class="card">
     <h3>Buttons <span id="activeLbl" style="color:#888;font-weight:400;font-size:13px;"></span></h3>
@@ -48,6 +62,90 @@
     const INITIAL_LABELS = {{BUTTON_LABELS_JSON}};
     let isLocked = {{WIDGET_LOCKED}};
     let autoCycleEnabled = {{AUTO_CYCLE_ENABLED}};
+    let brightness = {{BRIGHTNESS}};
+    let isSleeping = {{DISPLAY_SLEEPING}};
+    let isDraggingBright = false;
+    let brightTimer = null;
+
+    function updateBrightUI(val) {
+      brightness = Math.max(0, Math.min(255, Math.round(Number(val) || 0)));
+      const slider = document.getElementById('brightSlider');
+      const lbl = document.getElementById('brightVal');
+      if (slider && !isDraggingBright) slider.value = brightness;
+      if (lbl) lbl.textContent = Math.round((brightness * 100) / 255) + '% (' + brightness + ')';
+    }
+
+    function updateSleepBtn(sleeping) {
+      isSleeping = !!sleeping;
+      const btn = document.getElementById('sleepBtn');
+      if (!btn) return;
+      btn.classList.toggle('sleeping', isSleeping);
+      btn.classList.toggle('sec', !isSleeping);
+      btn.textContent = isSleeping ? 'Screens Sleeping — Tap to Wake' : 'Sleep Screens (Blank Display)';
+    }
+
+    async function sendBrightness(val, save) {
+      const seq = ++reqSeq;
+      resetSyncTimer();
+      try {
+        const url = '/brightness?value=' + encodeURIComponent(val) + (save ? '&save=1' : '');
+        const r = await fetch(url, { method: 'POST' });
+        if (r.ok) {
+          const d = await r.json();
+          if (d && d.ok && seq === reqSeq) {
+            isDraggingBright = false;
+            updateBrightUI(d.brightness);
+            if (d.sleeping !== undefined) updateSleepBtn(d.sleeping);
+            if (d.buttons) updateButtonLabels(undefined, d.buttons);
+          }
+          if (save && d && d.ok) {
+            const btn = document.getElementById('saveBrightBtn');
+            if (btn) {
+              btn.textContent = 'Saved';
+              setTimeout(() => { btn.textContent = 'Save'; }, 1500);
+            }
+          }
+        }
+      } catch (e) {} finally {
+        if (!save) isDraggingBright = false;
+      }
+    }
+
+    function onBrightInput(val) {
+      isDraggingBright = true;
+      const num = Math.max(0, Math.min(255, Math.round(Number(val) || 0)));
+      const lbl = document.getElementById('brightVal');
+      if (lbl) lbl.textContent = Math.round((num * 100) / 255) + '% (' + num + ')';
+      if (brightTimer) clearTimeout(brightTimer);
+      brightTimer = setTimeout(() => sendBrightness(num, false), 120);
+    }
+
+    function onBrightChange(val) {
+      if (brightTimer) { clearTimeout(brightTimer); brightTimer = null; }
+      sendBrightness(val, false);
+    }
+
+    function saveBrightness() {
+      const slider = document.getElementById('brightSlider');
+      sendBrightness(slider ? slider.value : brightness, true);
+    }
+
+    async function toggleSleep() {
+      const seq = ++reqSeq;
+      resetSyncTimer();
+      try {
+        const r = await fetch('/sleep', { method: 'POST' });
+        if (r.ok) {
+          const d = await r.json();
+          if (d && d.ok && seq === reqSeq) {
+            updateSleepBtn(d.sleeping);
+            if (d.brightness !== undefined) updateBrightUI(d.brightness);
+            const cur = document.querySelector('#wgrid button.active');
+            updateButtonLabels(cur ? cur.textContent : '', d.buttons);
+          }
+        }
+      } catch (e) {}
+    }
 
     function updateLockBtn(locked, autoCycle) {
       isLocked = !!locked;
@@ -132,7 +230,7 @@
       } catch (e) {}
     }
 
-    function applyWidgetState(activeName, locked, buttons, autoCycle) {
+    function applyWidgetState(activeName, locked, buttons, autoCycle, bright, sleeping) {
       if (activeName !== undefined) {
         document.querySelectorAll('#wgrid button').forEach(b => {
           const isAct = b.textContent === activeName;
@@ -142,6 +240,12 @@
       }
       if (locked !== undefined || autoCycle !== undefined) {
         updateLockBtn(locked !== undefined ? locked : isLocked, autoCycle);
+      }
+      if (bright !== undefined && !isDraggingBright) {
+        updateBrightUI(bright);
+      }
+      if (sleeping !== undefined) {
+        updateSleepBtn(sleeping);
       }
       const cur = document.querySelector('#wgrid button.active');
       updateButtonLabels(activeName !== undefined ? activeName : (cur ? cur.textContent : ''), buttons);
@@ -157,7 +261,7 @@
         if (r.ok && seq === reqSeq) {
           const d = await r.json();
           if (d && seq === reqSeq) {
-            applyWidgetState(d.active_widget, d.widget_locked, d.buttons, d.auto_cycle);
+            applyWidgetState(d.active_widget, d.widget_locked, d.buttons, d.auto_cycle, d.brightness, d.sleeping);
           }
         }
       } catch (e) {} finally {
@@ -173,7 +277,7 @@
         if (r.ok && seq === reqSeq) {
           const d = await r.json();
           if (d && d.ok && seq === reqSeq) {
-            applyWidgetState(d.active_widget, d.widget_locked, d.buttons, d.auto_cycle);
+            applyWidgetState(d.active_widget, d.widget_locked, d.buttons, d.auto_cycle, d.brightness, d.sleeping);
           }
         }
       } catch (e) {}
@@ -181,6 +285,8 @@
 
     const initialActive = document.querySelector('#wgrid button.active');
     updateLockBtn(isLocked, autoCycleEnabled);
+    updateBrightUI(brightness);
+    updateSleepBtn(isSleeping);
     updateButtonLabels(initialActive ? initialActive.textContent : '', INITIAL_LABELS);
     resetSyncTimer();
     document.addEventListener('visibilitychange', () => {

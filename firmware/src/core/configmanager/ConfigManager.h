@@ -95,8 +95,9 @@ public:
     String exportJson(bool excludeAuth = false) const;
     bool importJson(const String &json, int &appliedCount, String &errorMsg, bool excludeAuth = false);
 
-    // Direct NVS string helper for lightweight metadata (e.g., active profile name)
+    // Direct NVS helpers for lightweight metadata / live HUD persistence
     void putConfigString(const char *varName, const std::string &value);
+    void putConfigInt(const char *varName, int value);
 
 private:
     struct Parameter {

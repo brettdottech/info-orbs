@@ -89,7 +89,7 @@
 
 - [x] **Improve Setup (`/param`) restart notice**
   - Replace the unhelpful generic restart message at the bottom of `/param` with clearer feedback (e.g., indicate which changed settings actually require a reboot vs. apply live, or show a clear post-save banner).
-- [ ] **Live Brightness Slider & Display Sleep/Wake on Controls (`/buttons`)**
+- [x] **Live Brightness Slider & Display Sleep/Wake on Controls (`/buttons`)**
   - Add an instant brightness slider (`0–255`) and a one-tap "Sleep Screens" (blank display) toggle on `/buttons` (backed by a lightweight `/brightness` endpoint) for movies, bedtime, or calls without waiting for night mode.
 - [ ] **Browser OTA Firmware Updates (`/update`)**
   - Upload a compiled `firmware.bin` directly from the WebPortal with a live progress bar using ESP32's built-in `Update` library (no USB cable needed once mounted).
