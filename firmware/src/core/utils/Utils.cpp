@@ -3,6 +3,7 @@
 #include <ArduinoLog.h>
 #include <TFT_eSPI.h>
 #include <cstring>
+#include <esp_heap_caps.h>
 
 // Cache structure to hold precomputed values
 struct GrayscaleToTargetColorCache {
@@ -423,4 +424,20 @@ void Utils::setBusy(bool busy) {
     } else {
         digitalWrite(BUSY_PIN, LOW);
     }
+}
+
+uint32_t Utils::getDramFree() {
+    return heap_caps_get_free_size(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
+}
+
+uint32_t Utils::getDramMinFree() {
+    return heap_caps_get_minimum_free_size(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
+}
+
+uint32_t Utils::getDramMaxBlock() {
+    return heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
+}
+
+uint32_t Utils::getDramTotal() {
+    return heap_caps_get_total_size(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
 }

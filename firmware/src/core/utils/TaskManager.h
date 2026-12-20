@@ -114,6 +114,8 @@ private:
     static const UBaseType_t RESPONSE_QUEUE_ITEM_SIZE = sizeof(ResponseData *);
     static const TickType_t QUEUE_CHECK_DELAY = pdMS_TO_TICKS(100); // 100ms between queue checks
     bool isUrlInQueue(const String &url, bool promoteToFront = false);
+    static void workerTaskEntry(void *pvParameters);
+    static TaskHandle_t workerTaskHandle;
     static std::atomic<int> taskParamsCount;
 };
 

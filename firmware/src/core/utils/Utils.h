@@ -73,6 +73,12 @@ public:
     static Buttons stringToButtonId(const String &buttonName);
     static ButtonState stringToButtonState(const String &buttonState);
 
+    // Byte-addressable internal DRAM heap metrics (excludes 32-bit-only IRAM blocks)
+    static uint32_t getDramFree();
+    static uint32_t getDramMinFree();
+    static uint32_t getDramMaxBlock();
+    static uint32_t getDramTotal();
+
     /**
      * Create a new char buffer and copy the contents of the string into it.
      * Warning: This will allocate memory! Remeber to delete[] it after use.

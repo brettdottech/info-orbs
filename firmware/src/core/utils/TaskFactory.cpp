@@ -1,6 +1,7 @@
 ﻿#include "TaskFactory.h"
 #include "GlobalResources.h"
 #include "MainHelper.h"
+#include "ScreenManager.h"
 #include "TaskManager.h"
 #include "Utils.h"
 #include <ArduinoLog.h>
@@ -16,12 +17,20 @@ namespace {
         void lock() {
             if (m_enabled && !m_locked && drawTlsMutex != nullptr) {
                 // Wait for any in-progress Core 1 drawCurrent() (<= 500 ms) to finish before mbedTLS allocates ~50 KB
-                m_locked = (xSemaphoreTake(drawTlsMutex, pdMS_TO_TICKS(1500)) == pdTRUE);
+                m_locked = (xSemaphoreTakeRecursive(drawTlsMutex, pdMS_TO_TICKS(1500)) == pdTRUE);
+                if (m_locked) {
+                    if (ScreenManager *sm = ScreenManager::getInstance()) {
+                        sm->releaseFontForTls();
+                    }
+                }
             }
+        }
+        bool isLocked() const {
+            return m_locked;
         }
         void unlock() {
             if (m_locked && drawTlsMutex != nullptr) {
-                xSemaphoreGive(drawTlsMutex);
+                xSemaphoreGiveRecursive(drawTlsMutex);
                 m_locked = false;
             }
         }
@@ -61,16 +70,24 @@ void HttpSession::close() {
     m_reuseCount = 0;
 }
 
-void HttpSession::waitForTlsHeap() {
-    // mbedTLS needs ~40 KB contiguous + ~70 KB total free heap for a clean handshake.
+bool HttpSession::waitForTlsHeap() {
+    // mbedTLS needs ~18 KB contiguous + ~48 KB total free 8-bit DRAM for a clean handshake.
     // Yield briefly if Core 1 (OpenFontRender/WebServer) holds a transient allocation.
-    constexpr size_t MIN_TLS_MAX_BLK = 40960;
-    constexpr size_t MIN_TLS_FREE = 70000;
+    constexpr size_t MIN_TLS_MAX_BLK = 18432;
+    constexpr size_t MIN_TLS_FREE = 48000;
     const unsigned long start = millis();
-    while ((ESP.getMaxAllocHeap() < MIN_TLS_MAX_BLK || ESP.getFreeHeap() < MIN_TLS_FREE) &&
+    while ((Utils::getDramMaxBlock() < MIN_TLS_MAX_BLK || Utils::getDramFree() < MIN_TLS_FREE) &&
            (millis() - start) < 2000UL) {
         vTaskDelay(pdMS_TO_TICKS(100));
     }
+    const size_t freeHeap = Utils::getDramFree();
+    const size_t maxBlk = Utils::getDramMaxBlock();
+    if (maxBlk < MIN_TLS_MAX_BLK || freeHeap < MIN_TLS_FREE) {
+        Log.warningln("HTTPS skipped (low DRAM after wait: free=%u, maxBlk=%u)",
+                      static_cast<unsigned int>(freeHeap), static_cast<unsigned int>(maxBlk));
+        return false;
+    }
+    return true;
 }
 
 bool HttpSession::isTruncatedJson(const String &body) {
@@ -99,7 +116,9 @@ bool HttpSession::isTruncatedJson(const String &body) {
 bool HttpSession::openClientForOrigin(const String &origin, bool isHttps) {
     close();
     if (isHttps) {
-        waitForTlsHeap();
+        if (!waitForTlsHeap()) {
+            return false;
+        }
         auto *secureClient = new (std::nothrow) WiFiClientSecure();
         if (secureClient == nullptr) {
             return false;
@@ -145,6 +164,10 @@ int HttpSession::get(const String &url, String &response, bool keepAliveHint) {
 
     MainHelper::setCrashBreadcrumb("HTTP:WAIT", 0);
     ScopedDrawTlsLock tlsLock(isHttps);
+    if (isHttps && drawTlsMutex != nullptr && !tlsLock.isLocked()) {
+        Log.warningln("HTTPS skipped (draw lock busy) for %s", origin.c_str());
+        return HTTPC_ERROR_CONNECTION_REFUSED;
+    }
     MainHelper::setCrashBreadcrumb("HTTP:GET", 0);
 
     if (m_client == nullptr || !m_http || origin != m_origin || isHttps) {
@@ -169,9 +192,9 @@ int HttpSession::get(const String &url, String &response, bool keepAliveHint) {
 
         const unsigned long reqStart = millis();
         int httpCode = m_http->GET();
-        Log.infoln("HTTP GET %s -> code=%d (%l ms, reused=%d, heap=%u, maxBlk=%u)",
+        Log.infoln("HTTP GET %s -> code=%d (%l ms, reused=%d, dram=%u, maxBlk=%u)",
                    m_origin.c_str(), httpCode, millis() - reqStart, wasReused ? 1 : 0,
-                   ESP.getFreeHeap(), ESP.getMaxAllocHeap());
+                   Utils::getDramFree(), Utils::getDramMaxBlock());
 
         const bool transientHttpErr = (httpCode < 0 || httpCode == 502 || httpCode == 503 || httpCode == 504);
         if (transientHttpErr && attempt + 1 < MAX_ATTEMPTS) {
@@ -192,6 +215,10 @@ int HttpSession::get(const String &url, String &response, bool keepAliveHint) {
                 tlsLock.unlock();
                 vTaskDelay(pdMS_TO_TICKS(settleMs));
                 tlsLock.lock();
+                if (isHttps && drawTlsMutex != nullptr && !tlsLock.isLocked()) {
+                    Log.warningln("HTTPS skipped (draw lock busy) for %s", origin.c_str());
+                    return HTTPC_ERROR_CONNECTION_REFUSED;
+                }
             }
             if (!openClientForOrigin(origin, isHttps)) {
                 return HTTPC_ERROR_CONNECTION_REFUSED;
@@ -222,6 +249,10 @@ int HttpSession::get(const String &url, String &response, bool keepAliveHint) {
                     tlsLock.unlock();
                     vTaskDelay(pdMS_TO_TICKS(settleMs));
                     tlsLock.lock();
+                    if (isHttps && drawTlsMutex != nullptr && !tlsLock.isLocked()) {
+                        Log.warningln("HTTPS skipped (draw lock busy) for %s", origin.c_str());
+                        return HTTPC_ERROR_CONNECTION_REFUSED;
+                    }
                     if (!openClientForOrigin(origin, isHttps)) {
                         return HTTPC_ERROR_CONNECTION_REFUSED;
                     }
@@ -306,6 +337,10 @@ int HttpSession::getBinary(
     // Keep-alive reuse only for plain HTTP LAN (e.g. Home Assistant camera_proxy); always fresh socket for HTTPS
     const bool allowReuse = !isHttps;
     ScopedDrawTlsLock tlsLock(isHttps);
+    if (isHttps && drawTlsMutex != nullptr && !tlsLock.isLocked()) {
+        Log.warningln("HTTPS binary skipped (draw lock busy) for %s", origin.c_str());
+        return HTTPC_ERROR_CONNECTION_REFUSED;
+    }
     if (m_client == nullptr || !m_http || origin != m_origin || isHttps) {
         if (!openClientForOrigin(origin, isHttps)) {
             return HTTPC_ERROR_CONNECTION_REFUSED;
@@ -345,6 +380,10 @@ int HttpSession::getBinary(
                 tlsLock.unlock();
                 vTaskDelay(pdMS_TO_TICKS(300));
                 tlsLock.lock();
+                if (isHttps && drawTlsMutex != nullptr && !tlsLock.isLocked()) {
+                    Log.warningln("HTTPS binary skipped (draw lock busy) for %s", origin.c_str());
+                    return HTTPC_ERROR_CONNECTION_REFUSED;
+                }
             }
             if (!openClientForOrigin(origin, isHttps)) {
                 return HTTPC_ERROR_CONNECTION_REFUSED;
@@ -357,8 +396,8 @@ int HttpSession::getBinary(
             httpCode = -105;
         } else if (httpCode == HTTP_CODE_OK) {
             int contentLen = m_http->getSize();
-            size_t freeHeap = ESP.getFreeHeap();
-            size_t maxAlloc = ESP.getMaxAllocHeap();
+            size_t freeHeap = Utils::getDramFree();
+            size_t maxAlloc = Utils::getDramMaxBlock();
             if (contentLen > 0 && static_cast<size_t>(contentLen) > maxBytes) {
                 Log.warningln("HTTP binary fetch exceeds maxBytes (%d > %u)", contentLen, static_cast<unsigned int>(maxBytes));
                 httpCode = -100;
@@ -420,7 +459,7 @@ int HttpSession::getBinary(
                                 }
                                 if (nextSize > outData.capacity()) {
                                     size_t growTo = max(nextSize, outData.capacity() * 2);
-                                    if (ESP.getFreeHeap() < growTo + MIN_HEAP_HEADROOM || ESP.getMaxAllocHeap() < growTo + 8192) {
+                                    if (Utils::getDramFree() < growTo + MIN_HEAP_HEADROOM || Utils::getDramMaxBlock() < growTo + 8192) {
                                         Log.warningln("HTTP binary fetch aborted (low heap during stream)");
                                         outData.clear();
                                         httpCode = -101;
@@ -468,11 +507,11 @@ int HttpSession::getBinary(
                             if (keepOpen) {
                                 m_reuseCount++;
                             }
-                            Log.infoln("Fetched %u bytes into RAM (%l ms, reused=%d, freeHeap=%u)",
+                            Log.infoln("Fetched %u bytes into RAM (%l ms, reused=%d, dramFree=%u)",
                                        static_cast<unsigned int>(outData.size()),
                                        millis() - reqStart,
                                        wasReused ? 1 : 0,
-                                       static_cast<unsigned int>(ESP.getFreeHeap()));
+                                       static_cast<unsigned int>(Utils::getDramFree()));
                         } else {
                             outData.clear();
                         }

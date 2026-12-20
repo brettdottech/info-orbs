@@ -423,9 +423,9 @@ static void recordBootHistory() {
     // Initialize clean RTC snapshot for the new boot session (0 flash writes during uptime)
     memset(&s_rtcTelemetry, 0, sizeof(s_rtcTelemetry));
     s_rtcTelemetry.magic = RTC_TELEM_MAGIC;
-    s_rtcTelemetry.freeHeap = ESP.getFreeHeap();
-    s_rtcTelemetry.minFreeHeap = ESP.getMinFreeHeap();
-    s_rtcTelemetry.largestBlock = ESP.getMaxAllocHeap();
+    s_rtcTelemetry.freeHeap = Utils::getDramFree();
+    s_rtcTelemetry.minFreeHeap = Utils::getDramMinFree();
+    s_rtcTelemetry.largestBlock = Utils::getDramMaxBlock();
     strncpy(s_rtcTelemetry.activeWidget, "Booting", sizeof(s_rtcTelemetry.activeWidget) - 1);
     s_rtcTelemetry.checksum = computeRtcChecksum(s_rtcTelemetry);
 }
@@ -823,8 +823,8 @@ namespace {
                     mainVal = String(tot) + "%";
                     subVal = "C0 " + String(c0) + "%  C1 " + String(c1) + "%";
                 } else if (s_hudInfoPage == 2) {
-                    uint32_t freeKb = ESP.getFreeHeap() / 1024U;
-                    uint32_t maxKb = ESP.getMaxAllocHeap() / 1024U;
+                    uint32_t freeKb = Utils::getDramFree() / 1024U;
+                    uint32_t maxKb = Utils::getDramMaxBlock() / 1024U;
                     title = "MEMORY";
                     mainVal = String(freeKb) + " KB";
                     subVal = "MAX BLK " + String(maxKb) + " KB";
@@ -1762,12 +1762,12 @@ void MainHelper::handleEndpointStatusJson() {
     cpu["total"] = static_cast<uint8_t>((c0 + c1) / 2);
 
     JsonObject heap = doc["heap"].to<JsonObject>();
-    uint32_t heapTotal = ESP.getHeapSize();
-    uint32_t heapFree = ESP.getFreeHeap();
+    uint32_t heapTotal = Utils::getDramTotal();
+    uint32_t heapFree = Utils::getDramFree();
     heap["used"] = (heapTotal > heapFree) ? (heapTotal - heapFree) : 0U;
     heap["free"] = heapFree;
-    heap["min_free"] = ESP.getMinFreeHeap();
-    heap["largest_block"] = ESP.getMaxAllocHeap();
+    heap["min_free"] = Utils::getDramMinFree();
+    heap["largest_block"] = Utils::getDramMaxBlock();
     heap["total"] = heapTotal;
 
     JsonObject flash = doc["flash"].to<JsonObject>();
@@ -2985,10 +2985,13 @@ void MainHelper::updateBrightnessByTime(uint8_t hour24, uint8_t minute) {
     }
 
     if (brightnessChanged && !widgetSwitched && !s_hudActive && !s_displaySleeping) {
-        // brightness was changed -> update widget
-        s_screenManager->clearAllScreens();
+        // Defer full redraw to loop()'s drawTlsMutex-guarded drawCurrent() so sunrise/sunset
+        // brightness transitions never overlap a Core 0 TLS handshake and wedge font loading.
         if (s_widgetSet) {
-            s_widgetSet->drawCurrent(true);
+            s_widgetSet->setClearScreensOnDrawCurrent();
+            if (Widget *cur = s_widgetSet->getCurrent()) {
+                cur->requestDraw();
+            }
         }
     }
 }
@@ -3060,9 +3063,9 @@ void MainHelper::updateRebootTelemetry() {
     s_lastTelemetryUpdateMs = now;
     s_rtcTelemetry.magic = RTC_TELEM_MAGIC;
     s_rtcTelemetry.uptimeSec = now / 1000UL;
-    s_rtcTelemetry.freeHeap = ESP.getFreeHeap();
-    s_rtcTelemetry.minFreeHeap = ESP.getMinFreeHeap();
-    s_rtcTelemetry.largestBlock = ESP.getMaxAllocHeap();
+    s_rtcTelemetry.freeHeap = Utils::getDramFree();
+    s_rtcTelemetry.minFreeHeap = Utils::getDramMinFree();
+    s_rtcTelemetry.largestBlock = Utils::getDramMaxBlock();
     GlobalTime *gt = GlobalTime::getInstance();
     if (gt && gt->getUnixEpoch() > 0) {
         s_rtcTelemetry.lastEpoch = static_cast<int64_t>(gt->getUnixEpoch());

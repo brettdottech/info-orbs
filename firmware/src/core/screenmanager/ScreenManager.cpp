@@ -1,11 +1,31 @@
 #include "ScreenManager.h"
 #include "ConfigManager.h"
+#include "GlobalResources.h"
 #include "Utils.h"
 #include <Arduino.h>
 #include <ArduinoLog.h>
 #include <LittleFS.h>
 
 ScreenManager *ScreenManager::instance = nullptr;
+
+namespace {
+    class ScopedScreenFontLock {
+    public:
+        ScopedScreenFontLock() {
+            if (drawTlsMutex != nullptr) {
+                m_locked = (xSemaphoreTakeRecursive(drawTlsMutex, pdMS_TO_TICKS(5000)) == pdTRUE);
+            }
+        }
+        ~ScopedScreenFontLock() {
+            if (m_locked && drawTlsMutex != nullptr) {
+                xSemaphoreGiveRecursive(drawTlsMutex);
+            }
+        }
+
+    private:
+        bool m_locked = false;
+    };
+} // namespace
 
 ScreenManager::ScreenManager(TFT_eSPI &tft) : m_tft(tft) {
 
@@ -30,7 +50,7 @@ ScreenManager::ScreenManager(TFT_eSPI &tft) : m_tft(tft) {
     // I'm not sure which cache size is actually good.
     // It's a tradeoff between memory consumption and render speed.
     // Needs more testing to find the sweet spot.
-    m_render.setCacheSize(8, 8, 4096);
+    m_render.setCacheSize(4, 4, 4096);
     setFont(DEFAULT_FONT);
     m_render.setDrawer(m_tft);
 
@@ -51,6 +71,8 @@ ScreenManager::ScreenManager(TFT_eSPI &tft) : m_tft(tft) {
 }
 
 void ScreenManager::setFont(TTF_Font font) {
+    ScopedScreenFontLock lock;
+    m_desiredFont = font;
     if (font == m_curFont) {
         // nothing to do
         return;
@@ -62,6 +84,8 @@ void ScreenManager::setFont(TTF_Font font) {
         // just unload
         return;
     }
+    const uint32_t freeBefore = Utils::getDramFree();
+    const uint32_t totalBefore = Utils::getDramTotal();
     auto tryLoad = [&](TTF_Font f) -> FT_Error {
         switch (f) {
         case ROBOTO_REGULAR:
@@ -80,14 +104,39 @@ void ScreenManager::setFont(TTF_Font font) {
     // 0 is success; retry briefly if Core 0 is at peak TLS handshake heap usage
     FT_Error error = tryLoad(font);
     if (error != 0) {
+        m_render.unloadFont();
         vTaskDelay(pdMS_TO_TICKS(50));
         error = tryLoad(font);
     }
     if (error == 0) {
         m_curFont = font;
     } else {
-        Log.errorln("Unable to load TTF font %d (freeHeap=%u, maxBlk=%u)", font, ESP.getFreeHeap(), ESP.getMaxAllocHeap());
+        m_render.unloadFont();
+        const int32_t dFree = static_cast<int32_t>(Utils::getDramFree()) - static_cast<int32_t>(freeBefore);
+        const int32_t dTotal = static_cast<int32_t>(Utils::getDramTotal()) - static_cast<int32_t>(totalBefore);
+        Log.errorln("Unable to load TTF font %d (err=0x%x, dramFree=%u, dramMax=%u, dFree=%d, dTotal=%d)",
+                    font, static_cast<unsigned int>(error), Utils::getDramFree(), Utils::getDramMaxBlock(),
+                    static_cast<int>(dFree), static_cast<int>(dTotal));
     }
+}
+
+void ScreenManager::releaseFontForTls() {
+    ScopedScreenFontLock lock;
+    if (m_curFont != TTF_Font::NONE) {
+        m_render.unloadFont();
+        m_curFont = TTF_Font::NONE;
+    }
+}
+
+bool ScreenManager::ensureFontLoaded() {
+    if (m_curFont != TTF_Font::NONE) {
+        return true;
+    }
+    if (m_desiredFont == TTF_Font::NONE) {
+        return false;
+    }
+    setFont(m_desiredFont);
+    return (m_curFont != TTF_Font::NONE);
 }
 
 TFT_eSPI &ScreenManager::getDisplay() {
@@ -192,7 +241,8 @@ void ScreenManager::reset() {
 }
 
 unsigned int ScreenManager::calculateFitFontSize(uint32_t limit_width, uint32_t limit_height, Layout layout, const String &text) {
-    if (m_curFont == TTF_Font::NONE || text.isEmpty()) {
+    ScopedScreenFontLock lock;
+    if (text.isEmpty() || !ensureFontLoaded()) {
         return 0;
     }
     unsigned int calcFontSize = m_render.calculateFitFontSize(limit_width, limit_height, layout, text.c_str());
@@ -206,7 +256,8 @@ void ScreenManager::drawString(const String &text, int x, int y) {
 }
 
 void ScreenManager::drawString(const String &text, int x, int y, unsigned int fontSize, Align align, int32_t fgColor, int32_t bgColor, bool applyScale) {
-    if (m_curFont == TTF_Font::NONE) {
+    ScopedScreenFontLock lock;
+    if (!ensureFontLoaded()) {
         Log.warningln("drawString skipped: no TTF font loaded");
         return;
     }
@@ -243,10 +294,12 @@ void ScreenManager::drawCentreString(const String &text, int x, int y, unsigned 
 }
 
 void ScreenManager::drawFittedString(const String &text, int x, int y, int limit_w, int limit_h, Align align) {
-    if (m_curFont == TTF_Font::NONE || text.isEmpty()) {
-        if (m_curFont == TTF_Font::NONE) {
-            Log.warningln("drawFittedString skipped: no TTF font loaded");
-        }
+    ScopedScreenFontLock lock;
+    if (text.isEmpty()) {
+        return;
+    }
+    if (!ensureFontLoaded()) {
+        Log.warningln("drawFittedString skipped: no TTF font loaded");
         return;
     }
     unsigned int fontSize = calculateFitFontSize(limit_w, limit_h, Layout::Horizontal, text);

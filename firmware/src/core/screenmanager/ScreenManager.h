@@ -22,6 +22,7 @@
 class ScreenManager {
 public:
     ScreenManager(TFT_eSPI &tft);
+    static ScreenManager *getInstance() { return instance; }
 
     void selectScreen(int screen);
     void selectAllScreens();
@@ -37,6 +38,7 @@ public:
 
     // Set TTF parameters for next drawString()
     void setFont(TTF_Font font);
+    void releaseFontForTls();
     TTF_Font getFont() const { return m_curFont; }
     void setFontColor(uint32_t color);
     void setFontColor(uint32_t color, uint32_t background);
@@ -104,6 +106,7 @@ private:
     TFT_eSPI &m_tft;
     OpenFontRender m_render;
     TTF_Font m_curFont = TTF_Font::NONE;
+    TTF_Font m_desiredFont = TTF_Font::NONE;
     uint8_t m_brightness = TFT_BRIGHTNESS;
     uint32_t m_imageColor = 0;
     bool m_rotateDisplays = (ORB_ROTATION == 1 || ORB_ROTATION == 2);
@@ -112,6 +115,7 @@ private:
     OpenFontRender &getRender();
     unsigned int getScaledFontSize(unsigned int fontSize);
     uint16_t dim(uint16_t color);
+    bool ensureFontLoaded();
 };
 
 #endif // SCREENMANAGER_H

@@ -14,6 +14,7 @@ SemaphoreHandle_t TaskManager::requestQueueMutex = nullptr;
 std::atomic<uint32_t> TaskManager::activeRequests{0};
 std::atomic<uint32_t> TaskManager::maxConcurrentRequests{0};
 std::atomic<int> TaskManager::taskParamsCount{0};
+TaskHandle_t TaskManager::workerTaskHandle = nullptr;
 
 TaskManager::TaskManager() {
     if (!requestQueueMutex) {
@@ -88,6 +89,10 @@ bool TaskManager::addTask(std::unique_ptr<Task> task, bool highPriority) {
         return false;
     }
 
+    if (workerTaskHandle != nullptr) {
+        xTaskNotifyGive(workerTaskHandle);
+    }
+
     return true;
 }
 
@@ -125,117 +130,117 @@ bool TaskManager::peekNextUrl(String &outUrl) {
     return ok;
 }
 
+void TaskManager::workerTaskEntry(void *pvParameters) {
+    (void) pvParameters;
+    for (;;) {
+        ulTaskNotifyTake(pdTRUE, pdMS_TO_TICKS(1000));
+
+        TaskParams *current = nullptr;
+        if (requestQueue != nullptr &&
+            (!requestQueueMutex || xSemaphoreTake(requestQueueMutex, pdMS_TO_TICKS(100)) == pdTRUE)) {
+            if (xQueueReceive(requestQueue, &current, 0) != pdPASS) {
+                current = nullptr;
+            }
+            if (requestQueueMutex) {
+                xSemaphoreGive(requestQueueMutex);
+            }
+        }
+        if (current == nullptr) {
+            continue;
+        }
+
+        Utils::setBusy(true);
+        uint32_t currentActive = ++activeRequests;
+        uint32_t maxSeen = maxConcurrentRequests.load();
+        while (currentActive > maxSeen && !maxConcurrentRequests.compare_exchange_weak(maxSeen, currentActive)) {
+        }
+
+        const uint32_t batchFreeBefore = Utils::getDramFree();
+        const uint32_t batchTotalBefore = Utils::getDramTotal();
+
+        {
+            HttpSession session;
+            while (current != nullptr) {
+#ifdef TASKMANAGER_DEBUG
+                Log.noticeln("Processing request: %s (Remaining in queue: %u)",
+                             current->url.c_str(),
+                             static_cast<unsigned int>(uxQueueMessagesWaiting(requestQueue)));
+#endif
+                try {
+                    if (current->taskExec) {
+                        current->taskExec(&session);
+                    }
+                } catch (const std::exception &e) {
+                    Log.errorln("Core 0 task exception (%s): %s (dramFree=%u, dramMax=%u)",
+                                current->url.c_str(), e.what(),
+                                Utils::getDramFree(), Utils::getDramMaxBlock());
+                    session.close();
+                } catch (...) {
+                    Log.errorln("Core 0 task unknown exception (%s) (dramFree=%u, dramMax=%u)",
+                                current->url.c_str(),
+                                Utils::getDramFree(), Utils::getDramMaxBlock());
+                    session.close();
+                }
+                delete current;
+                taskParamsCount--;
+
+                current = nullptr;
+                if (requestQueue != nullptr &&
+                    (!requestQueueMutex || xSemaphoreTake(requestQueueMutex, pdMS_TO_TICKS(100)) == pdTRUE)) {
+                    if (xQueueReceive(requestQueue, &current, 0) != pdPASS) {
+                        current = nullptr;
+                    }
+                    if (requestQueueMutex) {
+                        xSemaphoreGive(requestQueueMutex);
+                    }
+                }
+                if (current != nullptr) {
+                    // Brief yield so loop() can process & free the previous response before starting the next fetch
+                    vTaskDelay(pdMS_TO_TICKS(10));
+                }
+            }
+            // session destructor closes any open keep-alive socket and frees TLS heap here
+        }
+
+        activeRequests--;
+        Utils::setBusy(false);
+
+        const int32_t dFree = static_cast<int32_t>(Utils::getDramFree()) - static_cast<int32_t>(batchFreeBefore);
+        const int32_t dTotal = static_cast<int32_t>(Utils::getDramTotal()) - static_cast<int32_t>(batchTotalBefore);
+        if (dTotal != 0 || dFree < -256) {
+            Log.infoln("TASK_EXEC batch DRAM delta: dFree=%d, dTotal=%d (dramFree=%u, dramTotal=%u)",
+                       static_cast<int>(dFree), static_cast<int>(dTotal),
+                       Utils::getDramFree(), Utils::getDramTotal());
+        }
+    }
+}
+
 void TaskManager::processAwaitingTasks() {
-    if (!requestQueue || !taskSemaphore) {
+    if (!requestQueue) {
         return;
     }
 
-    // First check if there are any requests to process
     if (uxQueueMessagesWaiting(requestQueue) == 0) {
         return; // No requests in queue
     }
 
-    if (xSemaphoreTake(taskSemaphore, 0) != pdTRUE) {
-        return;
-    }
-
-    Utils::setBusy(true);
-    uint32_t currentActive = ++activeRequests;
-
-    uint32_t maxSeen = maxConcurrentRequests.load();
-    while (currentActive > maxSeen && !maxConcurrentRequests.compare_exchange_weak(maxSeen, currentActive)) {
-    }
-#ifdef TASKMANAGER_DEBUG
-    Log.noticeln("Obtained semaphore");
-    Log.noticeln("Active requests: %u (Max seen: %u)", currentActive, maxConcurrentRequests.load());
-#endif
-
-    // Get next request (synchronized with requestQueueMutex)
-    TaskParams *taskParams = nullptr;
-    BaseType_t gotItem = pdFAIL;
-    if (!requestQueueMutex || xSemaphoreTake(requestQueueMutex, pdMS_TO_TICKS(100)) == pdTRUE) {
-        gotItem = xQueueReceive(requestQueue, &taskParams, 0);
-        if (requestQueueMutex) {
-            xSemaphoreGive(requestQueueMutex);
+    if (workerTaskHandle == nullptr) {
+        BaseType_t result = xTaskCreatePinnedToCore(
+            workerTaskEntry,
+            "TASK_EXEC",
+            STACK_SIZE,
+            nullptr,
+            TASK_PRIORITY,
+            &workerTaskHandle,
+            0);
+        if (result != pdPASS) {
+            workerTaskHandle = nullptr;
+            Log.errorln("Failed to create persistent TASK_EXEC worker");
+            return;
         }
     }
-    if (gotItem != pdPASS || taskParams == nullptr) {
-        Log.warningln("Queue empty after size check!");
-        activeRequests--;
-        Utils::setBusy(false);
-        xSemaphoreGive(taskSemaphore);
-        return;
-    }
 
-#ifdef TASKMANAGER_DEBUG
-    Log.noticeln("Processing request: %s (Remaining in queue: %u)",
-                 taskParams->url.c_str(),
-                 static_cast<unsigned int>(uxQueueMessagesWaiting(requestQueue)));
-#endif
-
-    TaskHandle_t taskHandle;
-    BaseType_t result = xTaskCreatePinnedToCore(
-        [](void *params) {
-            auto *current = static_cast<TaskParams *>(params);
-            {
-                HttpSession session;
-                while (current != nullptr) {
-                    try {
-                        if (current->taskExec) {
-                            current->taskExec(&session);
-                        }
-                    } catch (const std::exception &e) {
-                        Log.errorln("Core 0 task exception (%s): %s (free=%u, maxBlk=%u)",
-                                    current->url.c_str(), e.what(),
-                                    ESP.getFreeHeap(), ESP.getMaxAllocHeap());
-                        session.close();
-                    } catch (...) {
-                        Log.errorln("Core 0 task unknown exception (%s) (free=%u, maxBlk=%u)",
-                                    current->url.c_str(),
-                                    ESP.getFreeHeap(), ESP.getMaxAllocHeap());
-                        session.close();
-                    }
-                    delete current;
-                    taskParamsCount--;
-
-                    current = nullptr;
-                    if (requestQueue != nullptr &&
-                        (!requestQueueMutex || xSemaphoreTake(requestQueueMutex, pdMS_TO_TICKS(100)) == pdTRUE)) {
-                        if (xQueueReceive(requestQueue, &current, 0) != pdPASS) {
-                            current = nullptr;
-                        }
-                        if (requestQueueMutex) {
-                            xSemaphoreGive(requestQueueMutex);
-                        }
-                    }
-                    if (current != nullptr) {
-                        // Brief yield so loop() can process & free the previous response before starting the next fetch
-                        vTaskDelay(pdMS_TO_TICKS(10));
-                    }
-                }
-                // session destructor closes any open keep-alive socket and frees TLS heap here
-            }
-            activeRequests--;
-            Utils::setBusy(false);
-            xSemaphoreGive(taskSemaphore);
-            vTaskDelete(nullptr);
-        },
-        "TASK_EXEC",
-        STACK_SIZE,
-        taskParams,
-        TASK_PRIORITY,
-        &taskHandle,
-        0);
-
-    if (result != pdPASS) {
-        Log.errorln("Failed to create HTTP request task");
-        delete taskParams; // Ensure the object is deleted if task creation fails
-        taskParamsCount--; // Decrement the count if task creation fails
-        activeRequests--;
-        Log.errorln("TaskParams deleted (task creation failed): %d", taskParamsCount.load());
-        Utils::setBusy(false);
-        xSemaphoreGive(taskSemaphore);
-    }
+    xTaskNotifyGive(workerTaskHandle);
 }
 
 void TaskManager::processTaskResponses() {

@@ -105,11 +105,11 @@ void loop() {
         if (!MainHelper::isHudActive() && !MainHelper::isDisplaySleeping()) {
             // Never overlap Core 1 TTF/JPEG draws with Core 0 mbedTLS handshakes (prevents C0:HTTP:GET + C1:DRAW OOM panics).
             // Non-blocking take keeps buttons and WebPortal responsive while Core 0 finishes HTTPS requests.
-            if (!drawTlsMutex || xSemaphoreTake(drawTlsMutex, 0) == pdTRUE) {
+            if (!drawTlsMutex || xSemaphoreTakeRecursive(drawTlsMutex, 0) == pdTRUE) {
                 MainHelper::setCrashBreadcrumb("DRAW");
                 widgetSet->drawCurrent();
                 if (drawTlsMutex) {
-                    xSemaphoreGive(drawTlsMutex);
+                    xSemaphoreGiveRecursive(drawTlsMutex);
                 }
             }
             MainHelper::checkCycleWidgets();

@@ -30,7 +30,7 @@ public:
     static String extractOrigin(const String &url);
 
 private:
-    static void waitForTlsHeap();
+    static bool waitForTlsHeap();
     static bool isTruncatedJson(const String &body);
     bool openClientForOrigin(const String &origin, bool isHttps);
 

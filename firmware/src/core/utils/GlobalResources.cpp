@@ -15,7 +15,7 @@ void initializeGlobalResources() {
         }
     }
     if (!drawTlsMutex) {
-        drawTlsMutex = xSemaphoreCreateMutex();
+        drawTlsMutex = xSemaphoreCreateRecursiveMutex();
     }
 }
 

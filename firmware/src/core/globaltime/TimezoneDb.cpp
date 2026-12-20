@@ -1,5 +1,5 @@
 #include "TimezoneDb.h"
-#include <stdlib.h>
+#include <stdint.h>
 #include <string.h>
 #include <strings.h>
 
@@ -528,33 +528,198 @@ const char *TimezoneDb::lookupPosixTz(const char *ianaName) {
     return nullptr;
 }
 
+namespace {
+    bool skipTzName(const char *&p) {
+        if (*p == '<') {
+            p++;
+            const char *start = p;
+            while (*p != '\0' && *p != '>') {
+                p++;
+            }
+            if (*p != '>' || p == start) {
+                return false;
+            }
+            p++;
+            return true;
+        }
+        const char *start = p;
+        while ((*p >= 'A' && *p <= 'Z') || (*p >= 'a' && *p <= 'z')) {
+            p++;
+        }
+        return p != start;
+    }
+
+    bool parseUint(const char *&p, int &out) {
+        if (*p < '0' || *p > '9') {
+            return false;
+        }
+        int val = 0;
+        while (*p >= '0' && *p <= '9') {
+            val = val * 10 + (*p - '0');
+            p++;
+        }
+        out = val;
+        return true;
+    }
+
+    bool parseSignedHms(const char *&p, int &outSeconds) {
+        int sign = 1;
+        if (*p == '+') {
+            p++;
+        } else if (*p == '-') {
+            sign = -1;
+            p++;
+        }
+        int hours = 0;
+        if (!parseUint(p, hours)) {
+            return false;
+        }
+        int minutes = 0;
+        int seconds = 0;
+        if (*p == ':') {
+            p++;
+            if (!parseUint(p, minutes) || minutes > 59) {
+                return false;
+            }
+            if (*p == ':') {
+                p++;
+                if (!parseUint(p, seconds) || seconds > 59) {
+                    return false;
+                }
+            }
+        }
+        outSeconds = sign * (hours * 3600 + minutes * 60 + seconds);
+        return true;
+    }
+
+    bool parseMRule(const char *&p, int &month, int &week, int &dow, int &timeSec) {
+        if (*p != 'M') {
+            return false;
+        }
+        p++;
+        if (!parseUint(p, month) || month < 1 || month > 12 || *p != '.') {
+            return false;
+        }
+        p++;
+        if (!parseUint(p, week) || week < 1 || week > 5 || *p != '.') {
+            return false;
+        }
+        p++;
+        if (!parseUint(p, dow) || dow < 0 || dow > 6) {
+            return false;
+        }
+        timeSec = 7200; // POSIX default: 02:00:00
+        if (*p == '/') {
+            p++;
+            if (!parseSignedHms(p, timeSec)) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    inline bool isLeapYear(int y) {
+        return (y % 4 == 0 && (y % 100 != 0 || y % 400 == 0));
+    }
+
+    inline int daysInMonth(int y, int m) {
+        static constexpr int kDays[12] = {31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31};
+        if (m == 2 && isLeapYear(y)) {
+            return 29;
+        }
+        return kDays[m - 1];
+    }
+
+    // Howard Hinnant's exact Gregorian civil <-> days-since-1970-01-01 formulas
+    inline int64_t daysFromCivil(int64_t y, unsigned m, unsigned d) {
+        y -= (m <= 2);
+        const int64_t era = (y >= 0 ? y : y - 399) / 400;
+        const unsigned yoe = static_cast<unsigned>(y - era * 400);
+        const unsigned doy = (153 * (m + (m > 2 ? -3 : 9)) + 2) / 5 + d - 1;
+        const unsigned doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
+        return era * 146097 + static_cast<int64_t>(doe) - 719468;
+    }
+
+    inline int civilYearFromDays(int64_t z) {
+        z += 719468;
+        const int64_t era = (z >= 0 ? z : z - 146096) / 146097;
+        const unsigned doe = static_cast<unsigned>(z - era * 146097);
+        const unsigned yoe = (doe - doe / 1460 + doe / 36524 - doe / 146096) / 365;
+        const int64_t y = static_cast<int64_t>(yoe) + era * 400;
+        const unsigned doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+        const unsigned mp = (5 * doy + 2) / 153;
+        const unsigned m = mp + (mp < 10 ? 3 : -9);
+        return static_cast<int>(y + (m <= 2));
+    }
+
+    int64_t ruleTransitionUtc(int year, int month, int week, int dow, int timeSec, int prevUtcOffset) {
+        const int dim = daysInMonth(year, month);
+        const int64_t firstDay = daysFromCivil(year, static_cast<unsigned>(month), 1);
+        const int firstDow = static_cast<int>(((firstDay + 4) % 7 + 7) % 7); // 1970-01-01 = Thu (4)
+        int day = 1 + ((dow - firstDow + 7) % 7) + (week - 1) * 7;
+        while (day > dim) {
+            day -= 7;
+        }
+        const int64_t midnightUtc = daysFromCivil(year, static_cast<unsigned>(month), static_cast<unsigned>(day)) * 86400LL;
+        return midnightUtc + static_cast<int64_t>(timeSec) - static_cast<int64_t>(prevUtcOffset);
+    }
+} // namespace
+
 bool TimezoneDb::computeOffsetSeconds(const char *posixTz, time_t utcEpoch, int &offsetSeconds) {
     if (!posixTz || posixTz[0] == '\0' || utcEpoch <= 0) {
         return false;
     }
 
-    setenv("TZ", posixTz, 1);
-    tzset();
+    // Pure integer POSIX TZ evaluator (zero heap allocations; avoids newlib setenv("TZ") leaks)
+    const char *p = posixTz;
+    int posixStdSec = 0;
+    if (!skipTzName(p) || !parseSignedHms(p, posixStdSec)) {
+        return false;
+    }
+    const int stdUtcOff = -posixStdSec; // POSIX sign is west-positive; UTC offset is east-positive
 
-    struct tm localTm = {};
-    struct tm utcTm = {};
-    if (!localtime_r(&utcEpoch, &localTm) || !gmtime_r(&utcEpoch, &utcTm)) {
+    if (*p == '\0') {
+        offsetSeconds = stdUtcOff;
+        return true;
+    }
+
+    if (!skipTzName(p)) {
+        return false;
+    }
+    int dstUtcOff = stdUtcOff + 3600;
+    if (*p != ',' && *p != '\0') {
+        int posixDstSec = 0;
+        if (!parseSignedHms(p, posixDstSec)) {
+            return false;
+        }
+        dstUtcOff = -posixDstSec;
+    }
+
+    if (*p != ',') {
+        offsetSeconds = stdUtcOff;
+        return true;
+    }
+    p++;
+
+    int sM = 0, sW = 0, sD = 0, sTime = 7200;
+    int eM = 0, eW = 0, eD = 0, eTime = 7200;
+    if (!parseMRule(p, sM, sW, sD, sTime) || *p != ',') {
+        return false;
+    }
+    p++;
+    if (!parseMRule(p, eM, eW, eD, eTime)) {
         return false;
     }
 
-    // Restore UTC so other callers never inherit a mutated TZ environment variable
-    setenv("TZ", "UTC0", 1);
-    tzset();
+    const int64_t epoch64 = static_cast<int64_t>(utcEpoch);
+    const int64_t days = (epoch64 >= 0) ? (epoch64 / 86400LL) : ((epoch64 - 86399LL) / 86400LL);
+    const int year = civilYearFromDays(days);
+    const int64_t startUtc = ruleTransitionUtc(year, sM, sW, sD, sTime, stdUtcOff);
+    const int64_t endUtc = ruleTransitionUtc(year, eM, eW, eD, eTime, dstUtcOff);
 
-    int dayDiff = localTm.tm_yday - utcTm.tm_yday;
-    if (localTm.tm_year > utcTm.tm_year) {
-        dayDiff = 1;
-    } else if (localTm.tm_year < utcTm.tm_year) {
-        dayDiff = -1;
-    }
-
-    int localSec = localTm.tm_hour * 3600 + localTm.tm_min * 60 + localTm.tm_sec;
-    int utcSec = utcTm.tm_hour * 3600 + utcTm.tm_min * 60 + utcTm.tm_sec;
-    offsetSeconds = dayDiff * 86400 + (localSec - utcSec);
+    const bool inDst = (startUtc < endUtc)
+                           ? (epoch64 >= startUtc && epoch64 < endUtc)
+                           : (epoch64 >= startUtc || epoch64 < endUtc);
+    offsetSeconds = inDst ? dstUtcOff : stdUtcOff;
     return true;
 }
