@@ -64,7 +64,7 @@
   - Automatically switch to a designated widget (e.g., Clock or Matrix) after a configurable idle timeout, returning on any button press.
 - [x] **On-Device Quick-Action HUD (No Browser Needed)**
   - A button hold/chord that pops up 5 quick actions right on the orbs (Brightness, Pin View, Sleep, Show IP / QR, Restart) selectable with the 3 physical buttons.
-- [ ] **Improve On-Device Quick Menu UX & discoverability**
+- [x] **Improve On-Device Quick Menu UX & discoverability**
   - Add clearer on-orb visual navigation hints (e.g., `◀ / ▶`, `OK` select, `BACK / EXIT` orb or hold prompt, confirmation step before Reboot, and persistent brightness save option) so the Quick Menu is self-explanatory without memorizing button holds.
 - [x] **Single weather feed selector (#288)**
   - Replace the three separate `WEATHER_*_FEED` booleans with a single enum/setting.

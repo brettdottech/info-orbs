@@ -171,6 +171,9 @@ static int s_nightWidget = DEFAULT_NIGHT_WIDGET;
 static int s_preNightWidgetIndex = -1;
 static bool s_hudActive = false;
 static bool s_hudBrightEdit = false;
+static bool s_hudBrightSaved = false;
+static unsigned long s_hudBrightSavedMs = 0;
+static bool s_hudRebootConfirm = false;
 static bool s_hudInfoView = false;
 static uint8_t s_hudInfoPage = 0;
 static uint8_t s_hudIndex = 0;
@@ -787,6 +790,8 @@ namespace {
             } else if (sweep > 0U) {
                 s_screenManager->drawSmoothArc(120, 120, 117, 107, 180U, (180U + sweep) % 360U, accent, TFT_BLACK, true);
             }
+        } else if (orb == 4 && s_hudRebootConfirm) {
+            s_screenManager->drawSmoothArc(120, 120, 117, 105, 0, 360, accent, TFT_BLACK, false);
         } else {
             s_screenManager->drawSmoothArc(120, 120, 117, selected ? 108 : 113, 0, 360, selected ? accent : trackCol, TFT_BLACK, false);
         }
@@ -795,20 +800,29 @@ namespace {
         const char *title = "";
         String mainVal = "";
         String subVal = "";
+        const char *footerHint = nullptr;
 
         if (orb == 0) {
-            title = s_hudBrightEdit ? "ADJUST" : "BRIGHT";
-            int pct = static_cast<int>(roundf(s_screenManager->getBrightness() * 100.0f / 255.0f));
-            mainVal = String(pct) + "%";
-            subVal = s_hudBrightEdit ? "< -1%   +1% >" : "TAP TO ADJUST";
+            if (s_hudBrightEdit) {
+                title = s_hudBrightSaved ? "SAVED" : "ADJUST";
+                int pct = static_cast<int>(roundf(s_screenManager->getBrightness() * 100.0f / 255.0f));
+                mainVal = String(pct) + "%";
+                subVal = s_hudBrightSaved ? "SAVED TO NVS" : "< -1/+1 >  OK: DONE";
+                footerHint = s_hudBrightSaved ? "PERSISTED" : "HOLD M: SAVE";
+            } else {
+                title = "BRIGHT";
+                int pct = static_cast<int>(roundf(s_screenManager->getBrightness() * 100.0f / 255.0f));
+                mainVal = String(pct) + "%";
+                subVal = "OK: ADJUST";
+            }
         } else if (orb == 1) {
             title = s_widgetLocked ? "UNPIN" : "PIN VIEW";
             mainVal = s_widgetLocked ? "LOCKED" : "AUTO";
-            subVal = s_widgetLocked ? "TAP UNLOCK" : "TAP LOCK";
+            subVal = s_widgetLocked ? "OK: UNLOCK" : "OK: LOCK";
         } else if (orb == 2) {
             title = "DISPLAY";
             mainVal = "SLEEP";
-            subVal = "ANY BTN WAKES";
+            subVal = "OK: SLEEP";
         } else if (orb == 3) {
             if (s_hudInfoView) {
                 if (s_hudInfoPage == 0) {
@@ -839,22 +853,35 @@ namespace {
             } else {
                 title = "DEVICE";
                 mainVal = WiFi.localIP().toString();
-                subVal = "TAP FOR STATS";
+                subVal = "OK: STATS";
             }
         } else {
-            title = "SYSTEM";
-            mainVal = "REBOOT";
-            subVal = "TAP RESTART";
+            if (s_hudRebootConfirm) {
+                title = "CONFIRM";
+                mainVal = "REBOOT?";
+                subVal = "OK: YES · </>: NO";
+                footerHint = "HOLD L: EXIT";
+            } else {
+                title = "SYSTEM";
+                mainVal = "REBOOT";
+                subVal = "OK: REBOOT";
+            }
         }
 
         s_screenManager->setFontColor(selected ? accent : mutedCol, TFT_BLACK);
         s_screenManager->drawFittedString(title, 120, 56, 130, 20, Align::MiddleCenter);
 
         s_screenManager->setFontColor(selected ? TFT_WHITE : s_screenManager->color565(190, 198, 208), TFT_BLACK);
-        s_screenManager->drawFittedString(mainVal, 120, 116, 186, (orb == 3 && (!s_hudInfoView || s_hudInfoPage == 0)) ? 24 : 38, Align::MiddleCenter);
+        s_screenManager->drawFittedString(mainVal, 120, 116, 180, (orb == 3 && (!s_hudInfoView || s_hudInfoPage == 0)) ? 24 : 38, Align::MiddleCenter);
 
         s_screenManager->setFontColor(mutedCol, TFT_BLACK);
-        s_screenManager->drawFittedString(subVal, 120, 174, 150, 15, Align::MiddleCenter);
+        s_screenManager->drawFittedString(subVal, 120, 170, 156, 15, Align::MiddleCenter);
+
+        if (selected && !(orb == 4 && s_hudRebootConfirm)) {
+            s_screenManager->setFontColor(accent, TFT_BLACK);
+            s_screenManager->drawCentreString("<", 20, 116, 18);
+            s_screenManager->drawCentreString(">", 220, 116, 18);
+        }
 
         if (orb == 3 && s_hudInfoView) {
             for (int p = 0; p < 4; p++) {
@@ -865,6 +892,9 @@ namespace {
                     s_screenManager->drawCircle(cx, 202, 4, trackCol);
                 }
             }
+        } else if (selected) {
+            s_screenManager->setFontColor(s_screenManager->color565(115, 124, 138), TFT_BLACK);
+            s_screenManager->drawFittedString(footerHint ? footerHint : "HOLD L: EXIT", 120, 202, 120, 12, Align::MiddleCenter);
         }
     }
 
@@ -877,6 +907,8 @@ namespace {
     void closeHudAndRedraw() {
         s_hudActive = false;
         s_hudBrightEdit = false;
+        s_hudBrightSaved = false;
+        s_hudRebootConfirm = false;
         s_hudInfoView = false;
         s_widgetCycleDelayPrev = millis();
         if (s_screenManager) {
@@ -926,7 +958,15 @@ String MainHelper::getDeviceHostname() {
 }
 
 void MainHelper::updateHud() {
-    if (s_hudActive && (millis() - s_hudLastActivityMs >= HUD_TIMEOUT_MS)) {
+    if (!s_hudActive) {
+        return;
+    }
+    unsigned long now = millis();
+    if (s_hudBrightEdit && s_hudBrightSaved && (now - s_hudBrightSavedMs >= 1800UL)) {
+        s_hudBrightSaved = false;
+        drawHudOrb(0, true);
+    }
+    if (now - s_hudLastActivityMs >= HUD_TIMEOUT_MS) {
         Log.infoln("Quick-Action HUD timed out");
         closeHudAndRedraw();
     }
@@ -951,6 +991,26 @@ void MainHelper::buttonPressed(uint8_t buttonId, ButtonState state) {
     }
     if (s_hudActive) {
         s_hudLastActivityMs = millis();
+        if (s_hudRebootConfirm) {
+            if (buttonId == BUTTON_MIDDLE && state == BTN_SHORT) {
+                Log.noticeln("HUD -> Reboot confirmed");
+                if (s_screenManager) {
+                    s_screenManager->selectScreen(2);
+                    s_screenManager->fillScreen(TFT_BLACK);
+                    s_screenManager->setFont(DEFAULT_FONT);
+                    s_screenManager->setFontColor(TFT_WHITE, TFT_BLACK);
+                    s_screenManager->drawFittedString("REBOOTING...", 120, 120, 180, 28, Align::MiddleCenter);
+                }
+                delay(400);
+                ESP.restart();
+            } else if ((buttonId == BUTTON_LEFT || buttonId == BUTTON_RIGHT) && (state == BTN_SHORT || state == BTN_MEDIUM)) {
+                s_hudRebootConfirm = false;
+                drawHudOrb(4, true);
+            } else if ((buttonId == BUTTON_LEFT || buttonId == BUTTON_MIDDLE) && state == BTN_LONG) {
+                closeHudAndRedraw();
+            }
+            return;
+        }
         if (s_hudBrightEdit) {
             int deltaPct = 0;
             if (buttonId == BUTTON_LEFT && state == BTN_SHORT) {
@@ -961,8 +1021,25 @@ void MainHelper::buttonPressed(uint8_t buttonId, ButtonState state) {
                 deltaPct = -5;
             } else if (buttonId == BUTTON_RIGHT && state == BTN_MEDIUM) {
                 deltaPct = 5;
+            } else if (buttonId == BUTTON_MIDDLE && state == BTN_MEDIUM) {
+                uint8_t curB = s_screenManager ? s_screenManager->getBrightness() : static_cast<uint8_t>(constrain(s_isInNightMode ? s_dimBrightness : s_tftBrightness, 0, 255));
+                const char *key = s_isInNightMode ? "dimBrightness" : "tftBrightness";
+                if (s_isInNightMode) {
+                    s_dimBrightness = curB;
+                } else {
+                    s_tftBrightness = curB;
+                }
+                if (s_configManager) {
+                    s_configManager->putConfigInt(key, curB);
+                }
+                s_hudBrightSaved = true;
+                s_hudBrightSavedMs = millis();
+                Log.infoln("HUD brightness saved to NVS (%s=%u)", key, static_cast<unsigned int>(curB));
+                drawHudOrb(0, true);
+                return;
             } else if (buttonId == BUTTON_MIDDLE && state == BTN_SHORT) {
                 s_hudBrightEdit = false;
+                s_hudBrightSaved = false;
                 drawHudOrb(0, true);
                 return;
             } else if ((buttonId == BUTTON_LEFT || buttonId == BUTTON_MIDDLE) && state == BTN_LONG) {
@@ -973,7 +1050,12 @@ void MainHelper::buttonPressed(uint8_t buttonId, ButtonState state) {
                 int curPct = s_screenManager ? static_cast<int>(roundf(s_screenManager->getBrightness() * 100.0f / 255.0f)) : 100;
                 int nextPct = constrain(curPct + deltaPct, 1, 100);
                 uint8_t nextB = static_cast<uint8_t>(constrain(static_cast<int>(roundf(nextPct * 255.0f / 100.0f)), 3, 255));
-                s_tftBrightness = nextB;
+                if (s_isInNightMode) {
+                    s_dimBrightness = nextB;
+                } else {
+                    s_tftBrightness = nextB;
+                }
+                s_hudBrightSaved = false;
                 if (s_screenManager) {
                     s_screenManager->setBrightness(nextB);
                 }
@@ -1026,16 +1108,8 @@ void MainHelper::buttonPressed(uint8_t buttonId, ButtonState state) {
                 s_hudInfoPage = 0;
                 drawHudOrb(3, true);
             } else if (s_hudIndex == 4) {
-                Log.noticeln("HUD -> Rebooting");
-                if (s_screenManager) {
-                    s_screenManager->selectScreen(2);
-                    s_screenManager->fillScreen(TFT_BLACK);
-                    s_screenManager->setFont(DEFAULT_FONT);
-                    s_screenManager->setFontColor(TFT_WHITE, TFT_BLACK);
-                    s_screenManager->drawFittedString("REBOOTING...", 120, 120, 180, 28, Align::MiddleCenter);
-                }
-                delay(400);
-                ESP.restart();
+                s_hudRebootConfirm = true;
+                drawHudOrb(4, true);
             }
         } else if ((buttonId == BUTTON_LEFT || buttonId == BUTTON_MIDDLE) && state == BTN_LONG) {
             closeHudAndRedraw();
@@ -1058,6 +1132,10 @@ void MainHelper::buttonPressed(uint8_t buttonId, ButtonState state) {
         // Left long press opens the On-Device Quick-Action HUD
         Log.noticeln("Left button long pressed -> open Quick-Action HUD");
         s_hudActive = true;
+        s_hudBrightEdit = false;
+        s_hudBrightSaved = false;
+        s_hudRebootConfirm = false;
+        s_hudInfoView = false;
         s_hudIndex = 0;
         s_hudLastActivityMs = millis();
         drawHudAll();
@@ -1214,26 +1292,34 @@ namespace {
             return;
         }
         if (s_hudActive) {
+            if (s_hudRebootConfirm) {
+                out["left.short"] = "Cancel";
+                out["middle.short"] = "Confirm Reboot";
+                out["right.short"] = "Cancel";
+                out["left.long"] = "Exit HUD";
+                return;
+            }
             if (s_hudBrightEdit) {
                 out["left.short"] = "Bright -1%";
                 out["middle.short"] = "Done";
                 out["right.short"] = "Bright +1%";
                 out["left.medium"] = "Bright -5%";
+                out["middle.medium"] = "Save to NVS";
                 out["right.medium"] = "Bright +5%";
-                out["left.long"] = "Close HUD";
+                out["left.long"] = "Exit HUD";
                 return;
             }
             if (s_hudInfoView) {
                 out["left.short"] = "Prev Stat";
                 out["middle.short"] = "Done";
                 out["right.short"] = "Next Stat";
-                out["left.long"] = "Close HUD";
+                out["left.long"] = "Exit HUD";
                 return;
             }
-            out["left.short"] = "HUD Prev";
-            out["middle.short"] = "Run Action";
-            out["right.short"] = "HUD Next";
-            out["left.long"] = "Close HUD";
+            out["left.short"] = "< Prev";
+            out["middle.short"] = "OK Select";
+            out["right.short"] = "Next >";
+            out["left.long"] = "Exit HUD";
             return;
         }
         out["left.short"] = "Prev Widget";
@@ -1497,6 +1583,8 @@ void MainHelper::handleEndpointSleep() {
         s_displaySleeping = true;
         s_hudActive = false;
         s_hudBrightEdit = false;
+        s_hudBrightSaved = false;
+        s_hudRebootConfirm = false;
         s_hudInfoView = false;
         if (s_screenManager) {
             s_screenManager->fillAllScreens(TFT_BLACK);
