@@ -85,10 +85,7 @@ void WebDataElementRectangleModel::parseData(const JsonObject &doc, int32_t defa
         setWidth(doc["x2"].as<int32_t>() - getX());
     }
     if (doc["y2"].is<int32_t>()) {
-        setWidth(doc["y2"].as<int32_t>() - getX());
-    }
-    if (int32_t y2 = doc["y2"]) {
-        setHeight(y2 - getY());
+        setHeight(doc["y2"].as<int32_t>() - getY());
     }
     if (doc["height"].is<int32_t>()) {
         setHeight(doc["height"].as<int32_t>());

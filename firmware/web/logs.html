@@ -1,0 +1,303 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>InfoOrbs Live Logs</title>
+  <link rel="stylesheet" href="common.css">
+  <style>
+    .actions { flex-wrap: wrap; }
+    .actions button { font-size: 14px; padding: 10px 8px; }
+    .level-row { display: flex; align-items: center; gap: 10px; margin: 0 0 12px; }
+    .level-row label { color: #bbb; font-size: 14px; white-space: nowrap; }
+    .level-row select {
+      flex: 1;
+      background-color: #141414;
+      color: #eee;
+      border: 1px solid #3a3a3a;
+      border-radius: 6px;
+      padding: 8px 32px 8px 10px;
+      font-size: 14px;
+      appearance: none;
+      -webkit-appearance: none;
+      background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 12 12'%3E%3Cpath fill='%23aaa' d='M2.5 4.5L6 8l3.5-3.5z'/%3E%3C/svg%3E");
+      background-repeat: no-repeat;
+      background-position: right 10px center;
+      cursor: pointer;
+    }
+    .filter-bar { display: flex; flex-direction: column; gap: 8px; margin-bottom: 10px; }
+    .search-wrap { position: relative; display: flex; align-items: center; }
+    .search-wrap input {
+      width: 100%;
+      box-sizing: border-box;
+      background: #141414;
+      color: #eee;
+      border: 1px solid #333;
+      border-radius: 6px;
+      padding: 8px 32px 8px 10px;
+      font-size: 13px;
+    }
+    .search-wrap input:focus { outline: none; border-color: #1fa3ec; }
+    .search-clear {
+      position: absolute;
+      right: 6px;
+      background: transparent !important;
+      color: #888 !important;
+      border: none;
+      padding: 2px 6px !important;
+      font-size: 16px !important;
+      line-height: 1;
+      cursor: pointer;
+      display: none;
+      width: auto !important;
+    }
+    .search-clear:hover { color: #eee !important; }
+    .chips { display: flex; flex-wrap: wrap; gap: 6px; }
+    .chip {
+      background: #1a1a1a;
+      color: #aaa;
+      border: 1px solid #333;
+      border-radius: 999px;
+      padding: 4px 10px;
+      font-size: 12px;
+      font-weight: 600;
+      letter-spacing: 0.3px;
+      cursor: pointer;
+      width: auto;
+      transition: background 0.12s, color 0.12s, border-color 0.12s;
+    }
+    .chip:hover { border-color: #555; color: #eee; }
+    .chip.on[data-lvl="ALL"] { background: #1fa3ec; border-color: #1fa3ec; color: #fff; }
+    .chip.on[data-lvl="ERROR"] { background: rgba(255,82,82,0.2); border-color: #ff5252; color: #ff8a8a; }
+    .chip.on[data-lvl="WARN"] { background: rgba(255,180,0,0.18); border-color: #ffb400; color: #ffd166; }
+    .chip.on[data-lvl="INFO"] { background: rgba(31,163,236,0.18); border-color: #1fa3ec; color: #7cd4ff; }
+    .chip.on[data-lvl="TRACE"] { background: rgba(156,163,175,0.18); border-color: #888; color: #ccc; }
+    #logbox {
+      background: #0b0b0b;
+      color: #d6e4f0;
+      border: 1px solid #2c2c2c;
+      border-radius: 8px;
+      padding: 12px;
+      font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+      font-size: 12px;
+      line-height: 1.45;
+      height: 54vh;
+      min-height: 240px;
+      overflow: auto;
+      white-space: pre-wrap;
+      word-break: break-word;
+      margin: 0;
+    }
+    .ll-err { color: #ff8a8a; }
+    .ll-warn { color: #ffd166; }
+    .ll-trace { color: #8c96a4; }
+    #logbox mark { background: #ffb400; color: #111; border-radius: 2px; padding: 0 1px; }
+    .meta { color: #888; font-size: 12px; margin-top: 8px; display: flex; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+    button.active { background: #1fa3ec; }
+  </style>
+</head>
+<body>
+  <h2>InfoOrbs Live Logs</h2>
+  <div class="level-row">
+    <label for="lvl">Log Level</label>
+    <select id="lvl" onchange="setLevel(this.value)">{{LEVEL_OPTIONS}}</select>
+  </div>
+  <div class="actions">
+    <button onclick="loadLogs()">Refresh</button>
+    <button id="autoBtn" class="sec" onclick="toggleAuto()">Auto-refresh: Off</button>
+    <button class="sec" onclick="copyLogs()">Copy</button>
+    <button class="danger" style="flex:0 0 auto;padding:10px 14px;" onclick="clearLogs()">Clear</button>
+  </div>
+  <div class="card">
+    <div class="filter-bar">
+      <div class="search-wrap">
+        <input id="logSearch" type="text" placeholder="Search logs (keyword)..." oninput="onSearchInput()" autocomplete="off">
+        <button id="searchClear" class="search-clear" type="button" onclick="clearSearch()" title="Clear search">&times;</button>
+      </div>
+      <div class="chips" id="levelChips">
+        <button type="button" class="chip on" data-lvl="ALL" onclick="toggleChip('ALL')">ALL</button>
+        <button type="button" class="chip" data-lvl="ERROR" onclick="toggleChip('ERROR')">ERROR</button>
+        <button type="button" class="chip" data-lvl="WARN" onclick="toggleChip('WARN')">WARN</button>
+        <button type="button" class="chip" data-lvl="INFO" onclick="toggleChip('INFO')">INFO</button>
+        <button type="button" class="chip" data-lvl="TRACE" onclick="toggleChip('TRACE')">TRACE</button>
+      </div>
+    </div>
+    <pre id="logbox">Loading...</pre>
+    <div class="meta"><span id="status">Ready</span><span id="lineCount">Ring buffer (6 KB)</span></div>
+  </div>
+  <script>
+    let autoTimer = null;
+    let rawLogText = '';
+    let lastVisibleText = '';
+    let activeLevels = new Set(); // empty = ALL
+
+    function detectLevel(line) {
+      const m = line.match(/(?:^|\s)([FEWNITV]):\s/);
+      if (!m) return 'INFO';
+      const c = m[1];
+      if (c === 'F' || c === 'E') return 'ERROR';
+      if (c === 'W') return 'WARN';
+      if (c === 'T' || c === 'V') return 'TRACE';
+      return 'INFO';
+    }
+
+    function escapeHtml(s) {
+      return s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+    }
+
+    function escapeRegex(s) {
+      return s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    }
+
+    function syncChips() {
+      document.querySelectorAll('#levelChips .chip').forEach(btn => {
+        const lvl = btn.getAttribute('data-lvl');
+        const on = (lvl === 'ALL') ? (activeLevels.size === 0) : activeLevels.has(lvl);
+        btn.classList.toggle('on', on);
+      });
+    }
+
+    function toggleChip(lvl) {
+      if (lvl === 'ALL') {
+        activeLevels.clear();
+      } else {
+        if (activeLevels.has(lvl)) {
+          activeLevels.delete(lvl);
+        } else {
+          activeLevels.add(lvl);
+        }
+        if (activeLevels.size === 4) {
+          activeLevels.clear();
+        }
+      }
+      syncChips();
+      renderLogs(false);
+    }
+
+    function onSearchInput() {
+      const q = document.getElementById('logSearch').value;
+      document.getElementById('searchClear').style.display = q ? 'block' : 'none';
+      renderLogs(false);
+    }
+
+    function clearSearch() {
+      const inp = document.getElementById('logSearch');
+      inp.value = '';
+      document.getElementById('searchClear').style.display = 'none';
+      inp.focus();
+      renderLogs(false);
+    }
+
+    function renderLogs(keepScrollBottom) {
+      const box = document.getElementById('logbox');
+      const cntEl = document.getElementById('lineCount');
+      const atBottom = keepScrollBottom && ((box.scrollHeight - box.scrollTop - box.clientHeight) < 40);
+      const query = (document.getElementById('logSearch').value || '').trim();
+      const queryLower = query.toLowerCase();
+      const hlRe = query ? new RegExp(escapeRegex(query), 'gi') : null;
+
+      if (!rawLogText) {
+        lastVisibleText = '';
+        box.textContent = '(no log entries yet)';
+        cntEl.textContent = '0 lines · Ring buffer (6 KB)';
+        return;
+      }
+
+      const lines = rawLogText.split(/\r?\n/);
+      while (lines.length > 0 && lines[lines.length - 1] === '') lines.pop();
+
+      const visLines = [];
+      const htmlParts = [];
+      for (const line of lines) {
+        const lvl = detectLevel(line);
+        if (activeLevels.size > 0 && !activeLevels.has(lvl)) continue;
+        if (queryLower && !line.toLowerCase().includes(queryLower)) continue;
+        visLines.push(line);
+        let safe = escapeHtml(line);
+        if (hlRe) {
+          safe = safe.replace(hlRe, m => '<mark>' + m + '</mark>');
+        }
+        if (lvl === 'ERROR') {
+          htmlParts.push('<span class="ll-err">' + safe + '</span>');
+        } else if (lvl === 'WARN') {
+          htmlParts.push('<span class="ll-warn">' + safe + '</span>');
+        } else if (lvl === 'TRACE') {
+          htmlParts.push('<span class="ll-trace">' + safe + '</span>');
+        } else {
+          htmlParts.push(safe);
+        }
+      }
+
+      lastVisibleText = visLines.join('\n');
+      if (htmlParts.length === 0) {
+        box.textContent = '(no matching log entries)';
+      } else {
+        box.innerHTML = htmlParts.join('\n');
+      }
+      if (atBottom) box.scrollTop = box.scrollHeight;
+      const filtered = activeLevels.size > 0 || !!query;
+      cntEl.textContent = filtered
+        ? (visLines.length + ' / ' + lines.length + ' lines · Ring buffer (6 KB)')
+        : (lines.length + ' lines · Ring buffer (6 KB)');
+    }
+
+    async function loadLogs() {
+      const st = document.getElementById('status');
+      try {
+        const r = await fetch('/logs.txt');
+        rawLogText = await r.text();
+        renderLogs(true);
+        st.textContent = 'Updated ' + new Date().toLocaleTimeString();
+      } catch (e) {
+        st.textContent = 'Error: ' + e;
+      }
+    }
+    async function setLevel(val) {
+      const st = document.getElementById('status');
+      try {
+        const r = await fetch('/logs/level?level=' + encodeURIComponent(val), { method: 'POST' });
+        const d = await r.json();
+        if (d.ok) {
+          st.textContent = 'Log level set to ' + d.name;
+          loadLogs();
+        } else {
+          st.textContent = 'Failed to set log level';
+        }
+      } catch (e) {
+        st.textContent = 'Error: ' + e;
+      }
+    }
+    function toggleAuto() {
+      const btn = document.getElementById('autoBtn');
+      if (autoTimer) {
+        clearInterval(autoTimer);
+        autoTimer = null;
+        btn.textContent = 'Auto-refresh: Off';
+        btn.classList.remove('active');
+        btn.classList.add('sec');
+      } else {
+        autoTimer = setInterval(loadLogs, 3000);
+        btn.textContent = 'Auto-refresh: On';
+        btn.classList.remove('sec');
+        btn.classList.add('active');
+        loadLogs();
+      }
+    }
+    async function copyLogs() {
+      const txt = lastVisibleText || document.getElementById('logbox').textContent;
+      const st = document.getElementById('status');
+      try {
+        await navigator.clipboard.writeText(txt);
+        st.textContent = 'Copied to clipboard';
+      } catch (e) {
+        st.textContent = 'Copy failed';
+      }
+    }
+    async function clearLogs() {
+      await fetch('/logs/clear', { method: 'POST' });
+      loadLogs();
+    }
+    loadLogs();
+  </script>
+</body>
+</html>

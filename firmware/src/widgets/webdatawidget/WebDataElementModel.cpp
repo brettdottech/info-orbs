@@ -9,6 +9,11 @@
 #include "WebDataElementTextModel.h"
 #include "WebDataElementTriangleModel.h"
 
+WebDataElementModel::~WebDataElementModel() {
+    delete m_element;
+    m_element = nullptr;
+}
+
 void WebDataElementModel::setType(const String &type) {
     if (type == "text") {
         m_type = TEXT;

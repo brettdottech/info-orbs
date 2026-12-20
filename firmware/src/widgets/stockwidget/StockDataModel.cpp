@@ -6,16 +6,22 @@ StockDataModel::StockDataModel() {
 }
 
 StockDataModel &StockDataModel::setCurrencySymbol(String currencySymbol) {
+    currencySymbol.toUpperCase();
+    String newSymbol;
     if (currencySymbol == "EUR") {
-        m_currencySymbol = m_currencySymbolEUR;
+        newSymbol = "€";
     } else if (currencySymbol == "GBP") {
-        m_currencySymbol = m_currencySymbolGBP;
+        newSymbol = "£";
     } else if (getSymbol().indexOf("/EUR") != -1) {
-        m_currencySymbol = m_currencySymbolEUR;
+        newSymbol = "€";
     } else if (getSymbol().indexOf("/GBP") != -1) {
-        m_currencySymbol = m_currencySymbolGBP;
+        newSymbol = "£";
     } else {
-        m_currencySymbol = "$";
+        newSymbol = "$";
+    }
+    if (m_currencySymbol != newSymbol) {
+        m_currencySymbol = newSymbol;
+        m_changed = true;
     }
     return *this;
 }
@@ -25,9 +31,12 @@ String StockDataModel::getCurrencySymbol() {
 }
 
 StockDataModel &StockDataModel::setSymbol(String symbol) {
+    symbol.trim();
     if (m_symbol != symbol) {
-        m_symbol = String(symbol);
-        // This is not a regular data field so do not mark changed when set
+        m_symbol = symbol;
+        m_hasValidData = false;
+        m_status = symbol.isEmpty() ? STOCK_EMPTY : STOCK_UNINITIALIZED;
+        m_changed = true;
     }
     return *this;
 }
@@ -37,8 +46,8 @@ String StockDataModel::getSymbol() {
 
 StockDataModel &StockDataModel::setTicker(String ticker) {
     if (m_ticker != ticker) {
-        m_ticker = String(ticker);
-        // This is not a regular data field so do not mark changed when set
+        m_ticker = ticker;
+        m_changed = true;
     }
     return *this;
 }
@@ -136,5 +145,32 @@ bool StockDataModel::isChanged() {
 }
 StockDataModel &StockDataModel::setChangedStatus(bool changed) {
     m_changed = changed;
+    return *this;
+}
+
+bool StockDataModel::hasValidData() const {
+    return m_hasValidData;
+}
+
+StockDataModel &StockDataModel::setHasValidData(bool hasData) {
+    if (m_hasValidData != hasData) {
+        m_hasValidData = hasData;
+        m_changed = true;
+    }
+    return *this;
+}
+
+StockStatus StockDataModel::getStatus() const {
+    return m_status;
+}
+
+StockDataModel &StockDataModel::setStatus(StockStatus status) {
+    if (m_status != status) {
+        bool suppressRedraw = m_hasValidData && (status == STOCK_UPDATING || (m_status == STOCK_UPDATING && status == STOCK_READY));
+        m_status = status;
+        if (!suppressRedraw) {
+            m_changed = true;
+        }
+    }
     return *this;
 }

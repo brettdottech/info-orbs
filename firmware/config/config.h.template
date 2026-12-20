@@ -1,128 +1,123 @@
 #ifndef CONFIG_H
 #define CONFIG_H
 
-// ============= CONFIGURE THESE FIELDS BEFORE FLASHING ====================================================
+///////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
+// This config file is optional.  If you choose to use it copy it to a file named config.h and place it in the same folder
+///////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
+
+// USE THESE SETTINGS TO ENABLE/DISABLE/TURN OFF WIDGETS
+// WIDGET_ON = WIDGET IS ON BY DEFAULT BUT CAN BE TURNED OFF IN THE WEB INTERFACE
+// WIDGET_OFF = WIDGET IS OFF BY DEFAULT BUT CAN BE TURNED ON IN THE WEB INTERFACE
+// WIDGET_DISABLED = WIDGET IS OFF AND CANNOT BE TURNED ON IN THE WEB INTERFACE (USE THIS FOR WIDGETS YOU DON'T WANT TO USE)
+#define INCLUDE_WEATHER WIDGET_ON
+#define INCLUDE_STOCK WIDGET_ON
+#define INCLUDE_PARQET WIDGET_OFF
+#define INCLUDE_WEBDATA WIDGET_DISABLED
+#define INCLUDE_MQTT WIDGET_DISABLED
+#define INCLUDE_5ZONE WIDGET_OFF
+#define INCLUDE_AMBIENT WIDGET_OFF
+#define INCLUDE_TIMER WIDGET_OFF
+
+// WEATHER FEED SELECTION: WEATHER_FEED_VISUALCROSSING, WEATHER_FEED_OPENWEATHERMAP (requires API key), or WEATHER_FEED_TEMPEST
+#define WEATHER_FEED WEATHER_FEED_VISUALCROSSING
+
+// ADVANCED COMPILE OPTIONS
+
+// NIGHTTIME DIMMING
+// #define DIM_START_HOUR 22  // Dim the screens at this time (24h format)
+// #define DIM_END_HOUR 7     // Undim the screens at this time (24h format)
+// #define DIM_BRIGHTNESS 128 // Dim brightness (0-255)
+
+// TRUETYPE FONT CONFIGURATION
+// #define DEFAULT_FONT ROBOTO_REGULAR
+
+// #define DEVICE_HOSTNAME "infoorbs" // Custom DHCP hostname (blank = InfoOrbs-<MAC6>)
+
+// Log levels: LOG_LEVEL_SILENT, LOG_LEVEL_FATAL, LOG_LEVEL_ERROR,
+// LOG_LEVEL_WARNING, LOG_LEVEL_INFO, LOG_LEVEL_TRACE, LOG_LEVEL_VERBOSE (NOTICE is the same as INFO, it's kept for backward compatability)
+// #define LOG_LEVEL LOG_LEVEL_INFO
+
+// Include current time in all log output
+// #define LOG_TIMESTAMP
+
+// Enable if you're having issues with the app outputting garbage characters on startup, delay in ms
+// #define SERIAL_INTERFACE_INIT_DELAY 4000
+
+// if not defined, then no memory debugging is emitted
+// #define MEMORY_DEBUG_INTERVAL 5000
+
+///////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
+// WEB-BASED CONFIGURATION
+// NOTE: If you are using the web-based configuration, you can ignore many (or possibly all) of the settings in this section
+// and instead configure your settings in the web interface. If you have saved your settings in the web interface, any changes
+// you make here will NOT take effect until/unless you clear the settings in the web interface.  If you are NOT using the web-based
+// configuration, you can use this section to configure your settings.
+// NOTE: VERY Long pressing the left button (15 seconds) will clear all web-based settings including Wifi settings.
+///////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 
 // MAIN CONFIGURATION
 #define TIMEZONE_API_LOCATION "America/Vancouver" // Use timezone from this list: https://timezonedb.com/time-zones
-#define INVERTED_ORBS false                       // Set to true if using InfoOrbs upside down. Inverts screens and re-orders screens and buttons.
-#define WIDGET_CYCLE_DELAY 0                      // Automatically cycle widgets every X seconds, set to 0 to disable
-#define LOCALE EN                                 // Language selection for Month and Weekday - possible values are EN, DE, FR
-
-// NIGHTTIME DIMMING
-//#define DIM_START_HOUR 22  // Dim the screens at this time (24h format)
-//#define DIM_END_HOUR 7     // Undim the screens at this time (24h format)
-//#define DIM_BRIGHTNESS 128 // Dim brightness (0-255)
+// Optional WebPortal HTTP Basic Auth (also toggleable via Setup -> Auth)
+// #define WEBPORTAL_AUTH_ENABLED true
+// #define WEBPORTAL_USER "admin"
+// #define WEBPORTAL_PASSWORD ""
+// #define WEBPORTAL_API_KEY "" // Optional X-API-Key token for Home Assistant / automation scripts
+#define ORB_ROTATION 0 // 0 = Normal, 1 = 90 degrees CW, 2 = 180 degrees, 3 = 270 degrees
+#define WIDGET_CYCLE_DELAY 0 // Automatically cycle widgets every X seconds, set to 0 to disable
+#define LANGUAGE LANG_EN // Language selection - possible values are LANG_EN, LANG_DE, LANG_FR
 
 // CLOCK CONFIGURATION
-#define FORMAT_24_HOUR false            // Toggle 24 hour clock vs 12 hour clock, change between true/false
-#define SHOW_AM_PM_INDICATOR false      // AM/PM on the clock if using 12 hour
-#define SHOW_SECOND_TICKS true          // Ticking indicator on the centre clock
-#define CLOCK_COLOR 0xfc80              // Orange for clock
-#define CLOCK_SHADOW_COLOR 0x20a1       // Clock shadow color (Light brown)
-#define CLOCK_SHADOWING true            // Use clock shadow (set to false to disable)
-#define USE_CLOCK_NIXIE true            // Set to true to enable Nixie style clock
-#define USE_CLOCK_CUSTOM false          // Set to true to enable custom clock (see images/ClockWidget/custom/README.md)
-#define DEFAULT_CLOCK ClockType::NORMAL // Set the default clock face: ClockType::NORMAL, ClockType::NIXIE or ClockType::CUSTOM
-//#define CLOCK_FONT DSEG7              // Define clock font (defaults to DSEG7, you can also try DSEG14 or FINAL_FRONTIER)
+#define FORMAT_24_HOUR false // Toggle 24 hour clock vs 12 hour clock, change between true/false
+#define SHOW_AM_PM_INDICATOR false // AM/PM on the clock if using 12 hour
+#define SHOW_SECOND_TICKS true // Ticking indicator on the centre clock
+#define CLOCK_COLOR 0xfc80 // Orange for clock
+#define CLOCK_SHADOW_COLOR 0x20a1 // Clock shadow color (Light brown)
+#define CLOCK_SHADOWING true // Use clock shadow (set to false to disable)
+#define USE_CLOCK_NIXIE NIXIE_NOHOLES // Set to NIXIE_HOLES or NIXIE_NOHOLES to define the Nixie style (set to 0 to disable)
+#define USE_CLOCK_CUSTOM 1 // Number of Custom Clocks [0-10] (set to 0 to disable, see images/clock/README.md)
+// #define CLOCK_NIXIE_COLOR 0x001f        // Override Nixie color
+#define DEFAULT_CLOCK ClockType::NORMAL // Set the default clock face: ClockType::NORMAL, ClockType::NIXIE or ClockType::CUSTOM0..9
+// #define CLOCK_FONT DSEG7              // Define clock font (defaults to DSEG7, you can also try DSEG14 or FINAL_FRONTIER)
 
 // WEATHER CONFIGURATION
-#define WEATHER_LOCATION "Victoria, BC" // City/state for the weather, look it up on https://www.visualcrossing.com/weather-data
-#define WEATHER_SCREEN_MODE Dark        // Can be either Light or Dark
-#define WEATHER_UNITS_METRIC            // Comment this line out (or delete it) if you want imperial units for the weather
+#define WEATHER_SCREEN_MODE Dark // Can be either Light or Dark
+#define WEATHER_UNITS_METRIC // Comment this line out (or delete it) if you want imperial units for the weather
+
+#define WEATHER_VISUALCROSSING_LOCATION "Victoria, BC" // City/state for the weather, look it up on https://www.visualcrossing.com/weather-data
+
+#define WEATHER_OPENWEATHERMAP_API_KEY "SOME-KEY" // Your OpenWeatherMap API key (get it from https://home.openweathermap.org/users/sign_up)
+#define WEATHER_OPENWEATHERMAP_LAT "41.9795" // Latitude of your location
+#define WEATHER_OPENWEATHERMAP_LON "-87.8865" // Longitude of your location
+#define WEATHER_OPENWEATHERMAP_NAME "Chicago"
+
+#define WEATHER_TEMPEST_STATION_ID "155350" // Set the station ID of your Tempest weather station
+#define WEATHER_TEMPEST_STATION_NAME "Chicago" // Set the name of your Tempest weather station
 
 // STOCK TICKER CONFIGURATION
-#define STOCK_TICKER_LIST "BTC/USD,USD/CAD,XEQT,SPY,APC&country=Germany" // Choose 5 securities to track. You can track forex, crypto (symbol/USD) or stocks from any exchange (if one ticker is part of multiple exchanges you can add on "&country=Canada" to narrow down to your ticker)
+// #define STOCK_API_KEY "YOUR-TWELVEDATA-API-KEY" // Optional: override default Twelve Data API key
+// #define STOCK_API_URL "https://api.twelvedata.com/quote" // Optional: override stock quote API endpoint
+#define STOCK_TICKER_LIST "BTC/USD,USD/CAD,XEQT,SPY,APC&country=Germany" // Choose securities to track (up to 15). You can track forex, crypto (symbol/USD) or stocks from any exchange (if one ticker is part of multiple exchanges you can add on "&country=Canada" to narrow down to your ticker) (WEB-BASED CONFIG)
+#define STOCK_CHANGE_FORMAT 0 // Show percent change (0) or price change (1)
 
 // PARQET.COM PORTFOLIO CONFIGURATION
-//#define PARQET_PORTFOLIO_ID "" // set the id of your parqet.com portfolio. Make sure the portfolio is set to public!
+// #define PARQET_PORTFOLIO_ID "" // set the id of your parqet.com portfolio. Make sure the portfolio is set to public!
 
 // WEB DATA CONFIGURATION
-//#define WEB_DATA_WIDGET_URL "" // Use this to make your own widgets using an API/Webdata source
-//#define WEB_DATA_STOCK_WIDGET_URL "http://<insert host here>/stocks.php?stocks=SPY,VT,GOOG,TSLA,GME" // Use this as an alternative to the stock ticker widget
+// #define WEB_DATA_WIDGET_URL "" // Use this to make your own widgets using an API/Webdata source
+// #define WEB_DATA_STOCK_WIDGET_URL "http://<insert host here>/stocks.php?stocks=SPY,VT,GOOG,TSLA,GME" // Use this as an alternative to the stock ticker widget
 
 // MQTT CONFIGURATION
-//#define MQTT_WIDGET_HOST "192.168.3.40" // MQTT broker host
-//#define MQTT_WIDGET_PORT 1883 // MQTT broker port
-//#define MQTT_SETUP_TOPIC "info-orbs/setup/orbs" // Setup topic
-//#define MQTT_WIDGET_USER "mqttuser" // Leave empty if authentication is not required
-//#define MQTT_WIDGET_PASS "mqttuser" // Leave empty if authentication is not required
+// #define MQTT_WIDGET_HOST "192.168.3.40" // MQTT broker host
+// #define MQTT_WIDGET_PORT 1883           // MQTT broker port
+// #define MQTT_SETUP_TOPIC "info-orbs/setup/orbs" // Setup topic ion is not required
+// #define MQTT_WIDGET_PASS "mqttuser"     // Leave empty if authentication is not required
 
 // WIFI CONFIGURATION
 // Normally WiFi should be configured using a smartphone or computer to connect to the Info-Orbs
 // configuration portal. But as a fall-back method, WiFi can be setup by uncommenting these 2 lines and
 // changing the SSID and password.
-//#define WIFI_SSID "MyWiFiRouter" // Wifi router SSID name (use only 2.4 GHz network)
-//#define WIFI_PASS "WiFiPassword" // Wifi router password
-
-// TRUETYPE FONT CONFIGURATION
-//#define DEFAULT_FONT ROBOTO_REGULAR
-
-// ============= END OF USER CONFIGURATION =================================================================
-
-
-#undef TFT_MOSI
-#undef TFT_MISO
-#undef TFT_SCLK
-#undef TFT_CS
-#undef TFT_DC
-
-
-#undef ILI9341_DRIVER
-#define GC9A01_DRIVER
-
-#define TFT_SDA_READ
-
-#define TFT_MOSI 17
-#define TFT_MISO -1
-#define TFT_SCLK 23
-#define TFT_CS 15
-#define TFT_DC 19
-#define TFT_RST 18
-
-#define SCREEN_1_CS 13
-#define SCREEN_2_CS 33
-#define SCREEN_3_CS 32
-#define SCREEN_4_CS 25
-#define SCREEN_5_CS 21
-
-#if INVERTED_ORBS
-    #define BUTTON_OK 27
-    #define BUTTON_LEFT 14
-    #define BUTTON_RIGHT 26
-#else
-    #define BUTTON_OK 27
-    #define BUTTON_LEFT 26
-    #define BUTTON_RIGHT 14
-#endif
-
-#define BUTTON_DEBOUNCE_TIME 35        // Debounce buttons for X ms
-#define BUTTON_MEDIUM_PRESS_TIME 500    // Medium press is registered after X ms
-#define BUTTON_LONG_PRESS_TIME 2000     // Long press is registered after X ms
-
-#define BUTTON_MODE INPUT_PULLDOWN
-#define BUSY_PIN 2
-
-
-#define NTP_SERVER "pool.ntp.org"
-
-#define SCREEN_SIZE 240
-#define TFT_WIDTH SCREEN_SIZE
-#define TFT_HEIGHT SCREEN_SIZE
-#define LOAD_GLCD
-#define LOAD_FONT2
-#define LOAD_FONT4
-#define LOAD_FONT6
-#define LOAD_FONT7
-#define LOAD_FONT8N
-#define LOAD_GFXFF
-#define SMOOTH_FONT
-#define SPI_FREQUENCY 27000000
-
-#define TIMEZONE_API_KEY "97R9WKDPBLIO"
-#define TIMEZONE_API_URL "http://api.timezonedb.com/v2.1/get-time-zone"
-#define WEATHER_API_KEY "XW2RDGD6XK432AF25BNK2A3C7"
-
-#define MAX_RETRIES 3
+// #define WIFI_SSID "MyWiFiRouter" // Wifi router SSID name (use only 2.4 GHz network)
+// #define WIFI_PASS "WiFiPassword" // Wifi router password
+// #define WIFI_IP_DISPLAY_DELAY 2000 // How long (ms) to display IP address on boot before loading widgets (any button skips)
 
 #endif

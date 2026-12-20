@@ -8,7 +8,10 @@
 
 class WebDataModel {
 public:
-    virtual ~WebDataModel() = default;
+    WebDataModel() = default;
+    virtual ~WebDataModel();
+    WebDataModel(const WebDataModel &) = delete;
+    WebDataModel &operator=(const WebDataModel &) = delete;
     String getLabel();
     void setLabel(String label);
     String getData();

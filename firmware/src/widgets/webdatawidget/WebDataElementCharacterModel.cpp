@@ -27,8 +27,9 @@ String WebDataElementCharacterModel::getCharacter() {
 }
 
 void WebDataElementCharacterModel::setCharacter(String character) {
-    if (m_character != character) {
-        m_character = character[0];
+    String singleChar = character.isEmpty() ? String("") : character.substring(0, 1);
+    if (m_character != singleChar) {
+        m_character = singleChar;
         m_changed = true;
     }
 }
@@ -133,8 +134,12 @@ void WebDataElementCharacterModel::parseData(const JsonObject &doc, int32_t defa
 }
 
 void WebDataElementCharacterModel::draw(ScreenManager &manager) {
+    String ch = getCharacter();
+    if (ch.isEmpty()) {
+        return;
+    }
     manager.setLegacyTextDatum(getAlignment());
     manager.setLegacyTextSize(getSize());
     manager.setLegacyTextColor(getColor(), getBackgroundColor());
-    manager.drawLegacyChar(getCharacter()[0], getX(), getY(), getFont());
+    manager.drawLegacyChar(ch[0], getX(), getY(), getFont());
 }

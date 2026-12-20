@@ -1,0 +1,184 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>InfoOrbs Status</title>
+  <link rel="stylesheet" href="common.css">
+  <style>
+    .gauges { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; text-align: center; margin-bottom: 10px; }
+    @media (max-width: 520px) { .gauges { grid-template-columns: repeat(2, 1fr); } }
+    .gbox { background: #0b0f14; border: 1px solid #29313d; border-radius: 9px; padding: 10px 6px; }
+    .gbox svg { width: 84px; height: 84px; display: block; margin: 0 auto; }
+    .glabel { font-size: 12px; color: #c9d1d9; margin-top: 6px; font-weight: 500; }
+    .gsub { font-size: 11px; color: #8b949e; font-family: monospace; margin-top: 2px; }
+    table { width: 100%; border-collapse: collapse; font-size: 13.5px; }
+    td { padding: 6px 0; border-bottom: 1px solid rgba(41, 49, 61, 0.65); }
+    td:first-child { color: #8b949e; width: 42%; }
+    td:last-child { text-align: right; font-family: monospace; color: #e6edf3; }
+    tr:last-child td { border-bottom: none; }
+    button.active { background: #1fa3ec; border-color: #1fa3ec; }
+    .rb-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 8px; }
+    .rb-head h3 { margin: 0; }
+    .rb-badge { display: inline-block; padding: 2px 7px; border-radius: 5px; font-size: 11px; font-weight: 600; font-family: monospace; }
+    .rb-err { background: rgba(255, 82, 82, 0.18); color: #ff7b72; border: 1px solid rgba(255, 82, 82, 0.45); }
+    .rb-warn { background: rgba(255, 183, 77, 0.18); color: #ffb74d; border: 1px solid rgba(255, 183, 77, 0.45); }
+    .rb-ok { background: rgba(76, 175, 80, 0.16); color: #7ee787; border: 1px solid rgba(76, 175, 80, 0.4); }
+    .rb-tbl th { text-align: left; font-size: 11px; color: #8b949e; padding: 4px 4px 6px 0; border-bottom: 1px solid #29313d; font-weight: 500; }
+    .rb-tbl td { padding: 6px 4px 6px 0; font-size: 12px; font-family: monospace; text-align: left; width: auto; color: #c9d1d9; }
+    .rb-tbl td:last-child { text-align: right; }
+  </style>
+</head>
+<body>
+  <h2>InfoOrbs Status</h2>
+  <div class="actions">
+    <button onclick="loadStatus()">Refresh</button>
+    <button id="autoBtn" class="sec" onclick="toggleAuto()">Auto-refresh: Off</button>
+    <a class="btn sec" href="/diagnostics.json" target="_blank">Raw JSON</a>
+  </div>
+  <div id="content"><div class="card">Loading...</div></div>
+  <script>
+    function fmtUptime(s) {
+      const d = Math.floor(s / 86400), h = Math.floor((s % 86400) / 3600), m = Math.floor((s % 3600) / 60), sec = s % 60;
+      return (d ? d + 'd ' : '') + h + 'h ' + m + 'm ' + sec + 's';
+    }
+    function fmtSize(b) { return b >= 1048576 ? (b / 1048576).toFixed(2) + ' MB' : (b / 1024).toFixed(1) + ' KB'; }
+    function esc(s) {
+      return String(s === undefined || s === null ? '' : s)
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#39;');
+    }
+    function row(k, v) { return '<tr><td>' + esc(k) + '</td><td>' + esc(v) + '</td></tr>'; }
+    function gaugePct(label, pct, sub) {
+      pct = Math.max(0, Math.min(100, Math.round(pct)));
+      const r = 34, c = 2 * Math.PI * r, off = c * (1 - pct / 100);
+      const col = pct >= 85 ? '#ff5252' : (pct >= 70 ? '#ffb74d' : '#4caf50');
+      return '<div class="gbox"><svg viewBox="0 0 84 84">' +
+        '<circle cx="42" cy="42" r="' + r + '" fill="none" stroke="#2c2c2c" stroke-width="8"/>' +
+        '<circle cx="42" cy="42" r="' + r + '" fill="none" stroke="' + col + '" stroke-width="8" stroke-linecap="round" ' +
+          'stroke-dasharray="' + c.toFixed(1) + '" stroke-dashoffset="' + off.toFixed(1) + '" transform="rotate(-90 42 42)"/>' +
+        '<text x="42" y="47" text-anchor="middle" fill="#fff" font-size="16" font-weight="bold">' + pct + '%</text>' +
+        '</svg><div class="glabel">' + esc(label) + '</div><div class="gsub">' + esc(sub) + '</div></div>';
+    }
+    function gauge(label, used, total) {
+      const pct = total > 0 ? Math.min(100, Math.round(used * 100 / total)) : 0;
+      return gaugePct(label, pct, fmtSize(used) + ' / ' + fmtSize(total));
+    }
+    async function loadStatus() {
+      try {
+        const r = await fetch('/diagnostics.json');
+        const d = await r.json();
+        const cpu = d.cpu || { total: 0, core0: 0, core1: 0 };
+        document.getElementById('content').innerHTML =
+          '<div class="card"><h3>Performance &amp; Storage</h3><div class="gauges">' +
+            gaugePct('CPU Load', cpu.total, 'C0 ' + cpu.core0 + '% · C1 ' + cpu.core1 + '%') +
+            gauge('Heap RAM', d.heap.used, d.heap.total) +
+            gauge('Firmware', d.flash.sketch_used, d.flash.sketch_total) +
+            gauge('LittleFS', d.littlefs.used, d.littlefs.total) +
+          '</div><table>' +
+            row('CPU Load (C0 / C1)', cpu.core0 + '% / ' + cpu.core1 + '%') +
+            row('Heap Free / Min Free', fmtSize(d.heap.free) + ' / ' + fmtSize(d.heap.min_free)) +
+            row('Largest Free Block', fmtSize(d.heap.largest_block)) +
+            row('Flash Chip Size', fmtSize(d.flash.chip_size)) +
+          '</table></div>' +
+          '<div class="card"><h3>System</h3><table>' +
+            row('Firmware', d.version + ' (' + d.pcb + ')') +
+            row('Git / ELF', d.branch + ' @ ' + d.commit + (d.elf_sha ? ' · ' + d.elf_sha : '')) +
+            row('Chip', d.chip) +
+            row('SDK', d.sdk) +
+            row('Uptime', fmtUptime(d.uptime_s)) +
+            row('Reset Reason', d.reset_reason) +
+            row('WebPortal Auth', d.portal_auth ? 'Enabled (Basic)' : 'Off') +
+          '</table></div>' +
+          '<div class="card"><h3>Network &amp; Time</h3><table>' +
+            row('SSID (Ch)', d.wifi.ssid + ' (ch ' + d.wifi.channel + ')') +
+            row('IP / Subnet', d.wifi.ip + ' / ' + d.wifi.subnet) +
+            row('Gateway / DNS', d.wifi.gateway + ' / ' + d.wifi.dns) +
+            row('MAC / Hostname', d.wifi.mac + ' / ' + d.wifi.hostname) +
+            row('RSSI / TX Tier', d.wifi.rssi + ' dBm / ' + d.wifi.tx_power) +
+            row('Local Time', d.time.local + ' (' + d.time.tz_location + ')') +
+          '</table></div>' +
+          '<div class="card"><h3>Display &amp; HTTP Tasks</h3><table>' +
+            row('Active Widget', d.display.active_widget) +
+            row('Auto-Rotate', d.display.auto_cycle_delay <= 0 ? 'Off' : (d.display.widget_locked ? 'Pinned (Locked)' : ('On (' + d.display.auto_cycle_delay + 's)'))) +
+            row('Brightness', d.display.brightness + ' / 255') +
+            row('Night Mode', (function(){
+              if (!d.display.night_mode) return 'Off';
+              var srcMap = { weather_sun: 'Weather Sun', offline_sun: 'Offline Sun', fixed_fallback: 'Fixed Fallback', fixed: 'Fixed' };
+              var src = srcMap[d.display.night_source] || d.display.night_schedule || 'Fixed';
+              return (d.display.night_active ? 'Active' : 'Standby') + ' (' + (d.display.night_start || '') + '–' + (d.display.night_end || '') + ' · ' + src + ')';
+            })()) +
+            (d.display.sunrise && d.display.sunset ? row('Sunrise / Sunset', d.display.sunrise + ' / ' + d.display.sunset) : '') +
+            row('Tasks Queued / Active', d.tasks.queued + ' / ' + d.tasks.active) +
+          '</table></div>' +
+          renderRebootHistory(d.reboot_history || [], d.reboot_history_enabled !== false);
+      } catch (e) {
+        document.getElementById('content').innerHTML = '<div class="card">Failed to load status: ' + esc(e) + '</div>';
+      }
+    }
+    function fmtEpochLocal(ep) {
+      if (!ep || ep <= 0) return '—';
+      const dt = new Date(ep * 1000);
+      const p = n => String(n).padStart(2, '0');
+      return dt.getUTCFullYear() + '-' + p(dt.getUTCMonth() + 1) + '-' + p(dt.getUTCDate()) + ' ' +
+             p(dt.getUTCHours()) + ':' + p(dt.getUTCMinutes());
+    }
+    function renderRebootHistory(list, enabled) {
+      let body = '';
+      if (!list || !list.length) {
+        body = '<div style="color:#8b949e;font-size:13px;">' + (enabled ? 'No reboot history recorded yet.' : 'Recording is disabled in Setup (General &rarr; Advanced).') + '</div>';
+      } else {
+        const rows = list.map(e => {
+          const r = String(e.reason || 'UNKNOWN');
+          const cls = /PANIC|WDT|BROWNOUT/.test(r) ? 'rb-err' : (/SW|SOFT|EXTERNAL|DEEPSLEEP/.test(r) ? 'rb-warn' : 'rb-ok');
+          const when = fmtEpochLocal(e.prev_epoch);
+          const up = (e.prev_uptime_s !== undefined) ? fmtUptime(e.prev_uptime_s) : '—';
+          const w = e.prev_widget ? (e.prev_widget + (e.prev_op ? ' (' + e.prev_op + ')' : '')) : '—';
+          let panicSub = '';
+          if (e.panic_pc || e.panic_bt || e.panic_reason) {
+            const parts = [];
+            if (e.panic_core !== undefined) parts.push('C' + e.panic_core);
+            if (e.panic_reason) parts.push(e.panic_reason);
+            if (e.panic_pc) parts.push('PC:' + e.panic_pc);
+            if (e.panic_vaddr && e.panic_vaddr !== '0x00000000') parts.push('VA:' + e.panic_vaddr);
+            if (e.panic_bt) parts.push('BT:' + e.panic_bt);
+            panicSub = '<div style="font-family:monospace;font-size:11px;color:#f85149;margin-top:2px;word-break:break-all;">' + esc(parts.join(' ')) + '</div>';
+          }
+          const heap = (e.prev_free_heap !== undefined) ? (fmtSize(e.prev_free_heap) + ' / ' + fmtSize(e.prev_max_blk || 0)) : '—';
+          return '<tr><td>#' + esc(e.boot || '?') + '</td><td><span class="rb-badge ' + cls + '">' + esc(r) + '</span></td><td>' + esc(when) + '</td><td>' + esc(up) + '</td><td>' + esc(w) + panicSub + '</td><td>' + esc(heap) + '</td></tr>';
+        }).join('');
+        body = '<div style="overflow-x:auto;"><table class="rb-tbl"><thead><tr><th>Boot</th><th>Reason</th><th>When</th><th>Prev Uptime</th><th>Last Widget</th><th style="text-align:right;">Prev Heap / Blk</th></tr></thead><tbody>' + rows + '</tbody></table></div>';
+      }
+      const badge = enabled ? '' : ' <span class="rb-badge rb-warn" style="margin-left:6px;">Paused</span>';
+      return '<div class="card"><div class="rb-head"><h3>Reboot &amp; Crash History' + badge + '</h3><button class="sec" style="width:auto;padding:4px 10px;font-size:12px;" onclick="clearReboots()">Clear</button></div>' + body + '</div>';
+    }
+    async function clearReboots() {
+      try {
+        await fetch('/diagnostics/reboots/clear', { method: 'POST' });
+        loadStatus();
+      } catch (e) {}
+    }
+    let autoTimer = null;
+    function toggleAuto() {
+      const btn = document.getElementById('autoBtn');
+      if (autoTimer) {
+        clearInterval(autoTimer);
+        autoTimer = null;
+        btn.textContent = 'Auto-refresh: Off';
+        btn.classList.remove('active');
+        btn.classList.add('sec');
+      } else {
+        autoTimer = setInterval(loadStatus, 3000);
+        btn.textContent = 'Auto-refresh: On';
+        btn.classList.remove('sec');
+        btn.classList.add('active');
+        loadStatus();
+      }
+    }
+    loadStatus();
+  </script>
+</body>
+</html>

@@ -101,6 +101,11 @@ namespace OFR {
 		FROM_MEMORY
 	};
 
+	struct FontDataInfo {
+		enum LoadFontFrom from; // data source
+		uint8_t debug_level;    // debug level
+	};
+
 	typedef struct FaceRec_ {
 		char *filepath;      // ttf file path
 		unsigned char *data; // ttf array
@@ -348,6 +353,7 @@ private:
 	FTC_ImageCache _ftc_image_cache;
 
 	OFR::FaceRec _face_id;
+	OFR::FontDataInfo _font_data_info;
 
 	struct Flags {
 		bool enable_optimized_drawing;

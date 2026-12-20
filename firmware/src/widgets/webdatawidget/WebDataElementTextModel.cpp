@@ -27,6 +27,10 @@ String WebDataElementTextModel::getText() {
 }
 
 void WebDataElementTextModel::setText(String text) {
+    static constexpr size_t kMaxTextLen = 128;
+    if (text.length() > kMaxTextLen) {
+        text.remove(kMaxTextLen);
+    }
     if (m_text != text) {
         m_text = text;
         m_changed = true;
