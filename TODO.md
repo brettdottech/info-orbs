@@ -78,7 +78,7 @@
   - Point any of the 5 orbs at any public or LAN JSON URL + a `jsonfield` path + label + unit directly in Setup (no PHP/custom middleware needed like `WebDataWidget`).
 - [ ] **Photo Frame widget (deferred)**
   - Revisit a photo frame widget later with a cleaner, ESP32-friendly image source (direct Google Photos album scraping is too heavy at 1.43 MB HTML, and Google deprecated the Photos Library API in March 2025).
-- [ ] **Fix MQTT widget Setup parameters (`MQTTWidget`)**
+- [x] **Fix MQTT widget Setup parameters (`MQTTWidget`)**
   - `MqttWidget` currently puts all of its configuration fields under Advanced instead of exposing primary settings (host, port, setup topic, etc.) directly in the section.
 - [x] **Reformat FiveZone widget Setup as a table & verify business hours (`FiveZoneWidget`)**
   - Group the 5 time zones into a clean table/grid per zone on `/param` (name, timezone, work start/end) instead of separate flat lists, and audit whether the business hours highlighting/logic works correctly.

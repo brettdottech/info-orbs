@@ -182,11 +182,11 @@ MQTTWidget::MQTTWidget(ScreenManager &manager, ConfigManager &config)
 #endif
     m_enabled = (INCLUDE_MQTT == WIDGET_ON);
     m_config.addConfigBool("MqttWidget", "mqttEnabled", &m_enabled, t_enableWidget);
-    m_config.addConfigString("MqttWidget", "mqttHost", &mqttHost, 30, t_mqttHost, true);
-    m_config.addConfigInt("MqttWidget", "mqttPort", &mqttPort, t_mqttPort, true);
-    m_config.addConfigString("MqttWidget", "mqttSetupTopic", &mqttSetupTopic, 100, t_mqttSetupTopic, true);
-    m_config.addConfigString("MqttWidget", "mqttUser", &mqttUser, 20, t_mqttUser, true);
-    m_config.addConfigString("MqttWidget", "mqttPass", &mqttPass, 50, t_mqttPass, true);
+    m_config.addConfigString("MqttWidget", "mqttHost", &mqttHost, 30, t_mqttHost, false);
+    m_config.addConfigInt("MqttWidget", "mqttPort", &mqttPort, t_mqttPort, false);
+    m_config.addConfigString("MqttWidget", "mqttSetupTopic", &mqttSetupTopic, 100, t_mqttSetupTopic, false);
+    m_config.addConfigString("MqttWidget", "mqttUser", &mqttUser, 20, t_mqttUser, false);
+    m_config.addConfigString("MqttWidget", "mqttPass", &mqttPass, 50, t_mqttPass, false);
 
     // Set MQTT broker server, socket timeouts, keep-alive, and packet buffer size
     wifiClient.setTimeout(3);
